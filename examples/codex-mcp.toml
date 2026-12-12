@@ -1,0 +1,22 @@
+# 复制到 ~/.codex/config.toml，替换为本机的绝对路径。Windows 路径可用正斜杠。
+[mcp_servers.mcpfabric]
+command = "node"
+args = ["/opt/mcpfabric-enhanced/mcp-server/dist/index.js"]
+# args = ["C:/Games/MCPFabric Enhanced/mcp-server/dist/index.js"]
+startup_timeout_sec = 30
+tool_timeout_sec = 90
+
+[mcp_servers.mcpfabric.env]
+MCPFABRIC_TRANSPORT = "stdio"
+MCPFABRIC_INSTANCE = "builder"
+MCPFABRIC_TOOLSETS = "edit"
+MCPFABRIC_TIMEOUT_MS = "75000"
+
+# 同一系统用户下运行独立观察客户端时，按需取消以下各行的注释。
+# [mcp_servers.mc_camera]
+# command = "node"
+# args = ["/opt/mcpfabric-enhanced/mcp-server/dist/index.js"]
+# [mcp_servers.mc_camera.env]
+# MCPFABRIC_TRANSPORT = "stdio"
+# MCPFABRIC_INSTANCE = "architect-camera"
+# MCPFABRIC_TOOLSETS = "vision"
