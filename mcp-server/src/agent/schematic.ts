@@ -362,7 +362,9 @@ export function writeSchematic(s: Schematic, file = "out.schem"): Buffer {
   };
   return writeNbt({
     Version: 2, DataVersion: DATA_VERSION, Width: short(width), Height: short(height), Length: short(length),
-    Offset: new Int32Array(3), PaletteMax: palette.size, Palette: Object.fromEntries(palette), BlockData: toVarints(data),
+    // Some Sponge v2 readers expect both the empty entity list and WorldEdit offset metadata.
+    Offset: new Int32Array(3), Metadata: { WEOffsetX: 0, WEOffsetY: 0, WEOffsetZ: 0 }, Entities: [],
+    PaletteMax: palette.size, Palette: Object.fromEntries(palette), BlockData: toVarints(data),
     BlockEntities: entities.map(([i, { id, ...tag }]) => {
       if (typeof id !== "string") throw new Error("Sponge block entities require an id");
       if (Object.hasOwn(tag, "Pos") || Object.hasOwn(tag, "Id")) throw new Error("Sponge v2 reserves the Pos and Id fields");

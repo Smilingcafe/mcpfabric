@@ -94,3 +94,21 @@ test("read Sponge v3 block entity data and the first vanilla palette", () => {
   }));
   assert.deepEqual(multi.blocks, [VOID, "minecraft:stone"]);
 });
+
+test("Sponge v2 includes the metadata and empty entity list expected by independent readers", () => {
+  const root = readNbt(writeSchematic({ width: 1, height: 1, length: 1, blocks: ["minecraft:stone"] }));
+  assert.deepEqual(root.Entities, []);
+  assert.deepEqual(Array.from(root.Offset as Int32Array), [0, 0, 0]);
+  assert.deepEqual(Object.entries(root.Metadata), [["WEOffsetX", 0], ["WEOffsetY", 0], ["WEOffsetZ", 0]]);
+});
+
+test("Sponge v2 writes multi-byte palette indices as VarInts", () => {
+  const instruments = ["harp", "basedrum", "snare", "hat", "bass", "flute"];
+  const blocks = Array.from({ length: 137 }, (_, i) =>
+    `minecraft:note_block[instrument=${instruments[Math.floor(i / 25)]},note=${i % 25},powered=false]`
+  );
+  const file = writeSchematic({ width: blocks.length, height: 1, length: 1, blocks });
+  const bytes = readNbt(file).BlockData as Uint8Array;
+  assert.deepEqual([...bytes.slice(127, 132)], [127, 128, 1, 129, 1]);
+  assert.deepEqual(parseSchematic(file).blocks, blocks);
+});
