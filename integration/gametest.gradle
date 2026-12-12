@@ -1,0 +1,39 @@
+sourceSets {
+	gameTest {
+		java.setSrcDirs([rootProject.file('integration/java')])
+		resources.setSrcDirs([rootProject.file('integration/resources')])
+		compileClasspath += main.output
+		runtimeClasspath += main.output
+	}
+}
+
+def testDir = layout.buildDirectory.dir('gameTest')
+def waitForRpc = project.hasProperty('enhancedRpc')
+def prepareBridge = tasks.register('prepareGameTestBridge') {
+	doLast {
+		File config = testDir.get().file('config/mcpfabric.config.json').asFile
+		if (!config.exists()) {
+			config.parentFile.mkdirs()
+			config.text = '{"port":25619,"requireAuth":true,"writeDiscoveryFile":false,"enableNativeEdit":true}'
+		}
+	}
+}
+
+neoForge {
+	addModdingDependenciesTo(sourceSets.gameTest)
+	mods {
+		mcpfabric_test {
+			sourceSet sourceSets.gameTest
+		}
+	}
+	runs {
+		gameTestServer {
+			type = 'gameTestServer'
+			gameDirectory = testDir
+			sourceSet = sourceSets.gameTest
+			taskBefore prepareBridge
+			systemProperty 'neoforge.enabledGameTestNamespaces', 'mcpfabric_test'
+			systemProperty 'mcpfabric.test.waitForRpc', waitForRpc.toString()
+		}
+	}
+}

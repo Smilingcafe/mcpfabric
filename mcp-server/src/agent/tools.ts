@@ -29,7 +29,7 @@ import { formatGoalTree, GOAL_STATUSES, isOpen } from "./goals.js";
 import { formatJob, JobFailure, type JobContext } from "./jobs.js";
 import { formatMemory, MEMORY_KINDS, MEMORY_STATUSES, SentLedger, type Memory, type MemoryKind } from "./memory.js";
 import { formatObserveReport } from "./observe.js";
-import { parseSchematic, planToSchematic, readSchematicFile, schematicsDir, schematicToPlan, shownPath, writeSchematic, writeSchematicFile } from "./schematic.js";
+import { isSchematicName, parseSchematic, planToSchematic, readSchematicFile, schematicsDir, schematicToPlan, shownPath, writeSchematic, writeSchematicFile } from "./schematic.js";
 import { collectRecipes, formatPlan, plan } from "./planner.js";
 import type { AgentRuntime } from "./runtime.js";
 import { buildStructure, collect, containerItems, craft, explore, openContainerAt, recordContainer, travel, verifyPlan } from "./skills.js";
@@ -671,12 +671,13 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     name: "import_schematic",
     title: "Import a schematic as a plan",
     description:
-      "Turn a Sponge schematic (.schem from WorldEdit or FastAsyncWorldEdit, up to 64x64x64) from the schematics folder into a saved build plan, then answer like build_plan (size, materials vs inventory, warnings). Blocks only: chest contents, sign text and entities are not imported. Properties the game sets from the neighbours (fence and wall connections, stair corners) are left free. air: 'any' (default) leaves air cells alone, 'empty' makes them cells that must stay empty (the build then clears them). Without file, lists the schematics in the folder.",
+      "Turn a Sponge .schem, Litematic .litematic or Java structure .nbt (default volume limit 262144) from the schematics folder into a saved build plan, then answer like build_plan (size, materials vs inventory, warnings). Blocks only: chest contents, sign text and entities are not imported. Properties the game sets from the neighbours (fence and wall connections, stair corners) are left free unless exact=true. air: 'any' (default) leaves air cells alone, 'empty' makes them cells that must stay empty (the build then clears them). Without file, lists the schematics in the folder.",
     inputSchema: {
       file: z.string().max(90).optional().describe('File name in the schematics folder, e.g. "tower.schem".'),
       name: z.string().min(1).max(60).regex(/^[\w.-]+$/).optional().describe("Name of the plan to save."),
       origin: z.object(coords).optional().describe("Lowest north-west corner in the world after turning."),
       rotate: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]).optional(),
+      exact: z.boolean().default(false).describe("Keep every block property in the plan."),
       air: z.enum(["any", "empty"]).optional().default("any"),
     },
     annotations: ACT,
@@ -685,7 +686,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
       if (!args.file) {
         let files: string[] = [];
         try {
-          files = readdirSync(dir).filter((f) => f.endsWith(".schem")).sort();
+          files = readdirSync(dir).filter(isSchematicName).sort();
         } catch {
           // No folder yet: nothing to list.
         }
@@ -696,6 +697,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
         name: args.name,
         origin: args.origin,
         ...(args.rotate !== undefined ? { rotate: args.rotate } : {}),
+        exact: args.exact,
         air: args.air,
       });
       const world = await rt.world();
@@ -710,7 +712,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     name: "export_schematic",
     title: "Export a plan as a schematic",
     description:
-      "Write a saved build plan to the schematics folder as a Sponge schematic (version 2, .schem) that WorldEdit can //schem load. Unturned (the plan as written); cells not checked become structure voids, cells that must stay empty become air.",
+      "Write a saved build plan to the schematics folder as .schem (Sponge v2, default), .litematic or .nbt according to extension. Unturned (the plan as written); cells not checked become structure voids, cells that must stay empty become air.",
     inputSchema: {
       name: z.string().min(1).max(60).describe("The saved plan."),
       file: z.string().max(90).describe('File name to write, e.g. "tower.schem".'),
@@ -720,7 +722,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     run: async (rt, _s, args) => {
       const plan = await loadPlan(rt, args.name);
       const s = planToSchematic(plan);
-      const path = writeSchematicFile(args.file, writeSchematic(s), args.overwrite);
+      const path = writeSchematicFile(args.file, writeSchematic(s, args.file), args.overwrite);
       return `wrote ${s.width}x${s.height}x${s.length} (width x height x length) to ${shownPath(path)}`;
     },
   },

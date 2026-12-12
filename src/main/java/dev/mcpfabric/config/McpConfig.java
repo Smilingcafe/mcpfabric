@@ -66,6 +66,21 @@ public final class McpConfig {
 
 	// capability gates ------------------------------------------------------------------------
 	public boolean enableWorldWrite = true;
+	/** Native edits require the full bearer token and an explicit opt-in. */
+	public boolean enableNativeEdit = false;
+	public boolean enableLanPerception = false;
+	/** Limit full-token RPCs to the editor, LAN scan and discovery on a dedicated builder instance. */
+	public boolean editorOnly = false;
+	public boolean requireLocalEditApproval = true;
+	public String agentPlayerUuid = "";
+	public int maxEditBlocks = 65536;
+	public int editBatchSize = 256;
+	public int editBudgetMicros = 2000;
+	public int editMaxMspt = 45;
+	/** Optional inclusive cuboids, each limited to one dimension. Empty allows all. */
+	public List<EditRegion> editRegions = new ArrayList<>();
+	public record EditRegion(String dimension, int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {}
+
 	public boolean enableCommands = true;
 	public boolean enablePlayerControl = true;
 	public boolean enableVision = true;

@@ -9,7 +9,7 @@
 import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { McpServer } from "@modelcontextprotocol/server";
-import type { CallToolResult, ServerNotification } from "@modelcontextprotocol/server";
+import type { CallToolResult, ServerContext, ServerNotification } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import http from "node:http";
 import { randomUUID } from "node:crypto";
@@ -18,7 +18,8 @@ import { createRequire } from "node:module";
 import { loadConfig, type ServerConfig } from "./config.js";
 import { BridgeClient, BridgeError, BridgeUnreachableError } from "./bridge.js";
 import { defaultDiscoveryPath, Discovery } from "./discovery.js";
-import { TOOLS, type ToolDef } from "./tools.js";
+import { bridgeInputSchema, TOOLS, type ToolDef } from "./tools.js";
+import { cameraMetadata, optionalSurvey } from "./observation.js";
 import { isLocalRequest } from "./local-request.js";
 import { drawMarks, pngSize } from "./marks.js";
 import { COMPACT, describeFor, groupOfMethod, READONLY, servesCompact, servesHints } from "./toolsets.js";
@@ -158,14 +159,28 @@ function registerTools(server: McpServer, games: Games, groups: Set<string>): vo
     const config = {
       title: def.title,
       description: describeFor(groups, def.description),
-      inputSchema: z.object(games.schema(def.inputSchema)),
+      inputSchema: bridgeInputSchema(def, games.schema(def.inputSchema)),
       ...(def.annotations ? { annotations: def.annotations } : {}),
     };
 
-    const handler = async (input: Record<string, unknown>): Promise<CallToolResult> => {
+    const handler = async (input: Record<string, unknown>, extra: ServerContext): Promise<CallToolResult> => {
       try {
         const { member, args } = await games.pick(input);
+        const survey = optionalSurvey(member.bridge, def.method, args, extra.mcpReq.signal);
+        if (survey) {
+          const { frames, ...bounds } = await survey;
+          const content: CallToolResult["content"] = [];
+          const metadata = frames.map(({ base64, ...frame }, index) => {
+            content.push(
+              { type: "text", text: `View ${index + 1}/${frames.length} · ${frame.label} · ${frame.width}x${frame.height}` },
+              { type: "image", data: base64, mimeType: "image/png" },
+            );
+            return frame;
+          });
+          return { content, structuredContent: { ...bounds, frames: metadata } };
+        }
         const raw = def.supervised ? await games.supervisor(member).call(def.method, args) : await member.bridge.call(def.method, args);
+        if (def.method === "vision.view") return { ...imageResult(raw), ...cameraMetadata(raw) };
         if (def.kind === "image") return imageResult(raw);
         const result = def.post ? def.post(raw, args) : raw;
         return jsonResult(def.untrusted ? markUntrusted(result) : result);

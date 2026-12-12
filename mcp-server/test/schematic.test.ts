@@ -124,8 +124,8 @@ test("reads the version 3 layout", () => {
 });
 
 test("refuses schematics that are too big, broken or not schematics", () => {
-  const big = nbt([compound("", [short("Width", 65), short("Height", 1), short("Length", 1), compound("Palette", [int("minecraft:stone", 0)]), bytes("BlockData", [0])])]);
-  assert.throws(() => parseSchematic(big), /65x1x1.*up to 64/);
+  const big = nbt([compound("", [short("Width", 65), short("Height", 64), short("Length", 64), compound("Palette", [int("minecraft:stone", 0)]), bytes("BlockData", [0])])]);
+  assert.throws(() => parseSchematic(big), /65x64x64.*exceeds 262144/);
   const short_ = nbt([compound("", [short("Width", 2), short("Height", 1), short("Length", 1), compound("Palette", [int("minecraft:stone", 0)]), bytes("BlockData", [0])])]);
   assert.throws(() => parseSchematic(short_), /shorter than its size/);
   const badIndex = nbt([compound("", [short("Width", 1), short("Height", 1), short("Length", 1), compound("Palette", [int("minecraft:stone", 0)]), bytes("BlockData", [5])])]);

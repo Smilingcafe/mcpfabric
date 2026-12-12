@@ -38,6 +38,15 @@ class AuditLogTest {
 	}
 
 	@Test
+	void editPayloadsStayOutOfAudit() {
+		String line = AuditLog.line(Instant.now(), "edit.plan", json("""
+				{"mode":"raw","blocks":[{"nbt":"sensitive"}],"action":"sensitive","id":"sensitive"}
+				"""), json("{\"ok\":true}"), 1);
+		assertTrue(line.contains("raw"));
+		assertFalse(line.contains("sensitive"));
+	}
+
+	@Test
 	void onlyMethodsWithALastingEffectAreWritten(@TempDir Path dir) throws Exception {
 		Path file = dir.resolve("logs").resolve("audit.jsonl");
 		AuditLog log = new AuditLog(file);

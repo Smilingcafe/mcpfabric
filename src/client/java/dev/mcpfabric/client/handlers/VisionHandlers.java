@@ -44,12 +44,18 @@ public final class VisionHandlers {
 	private VisionHandlers() {}
 
 	public static void register(RpcRouter router) {
+		//? if <1.21.2 {
+		/*router.register("vision.view", ctx -> {
+			Gates.vision();
+			Gates.notPaused();
+			return ViewCapture.capture(dev.mcpfabric.handlers.support.ViewPose.parse(ctx));
+		});
+		*///?}
+
 		router.register("vision.screenshot", ctx -> {
-			if (!McpFabric.config().enableVision) {
-				throw RpcException.unavailable("Vision is disabled in mcpfabric.config.json (enableVision=false).");
-			}
+			Gates.vision();
 			Minecraft mc = ClientMc.mc();
-			if (mc == null || mc.player == null || mc.level == null) throw RpcException.noClientPlayer();
+			if (mc == null) throw RpcException.noClientPlayer();
 			boolean withMarks = ctx.optBool("marks", false);
 
 			// takeScreenshot performs the GPU readback (new render pipeline) and hands us a CPU-side
@@ -57,6 +63,10 @@ public final class VisionHandlers {
 			CompletableFuture<JsonObject> future = new CompletableFuture<>();
 			mc.execute(() -> {
 				try {
+					ClientMc.player();
+					ClientMc.level();
+					//? if <1.21.2
+					/*if (ViewCapture.active()) throw RpcException.unavailable("A temporary camera is in use.");*/
 					// Marks are taken in the same frame as the image, so they line up with it.
 					JsonArray marks = withMarks ? marks(mc) : null;
 					//? if >=1.21.5 {
@@ -86,7 +96,8 @@ public final class VisionHandlers {
 				return future.get(Math.max(5000, McpFabric.config().callTimeoutMs), TimeUnit.MILLISECONDS);
 			} catch (Exception e) {
 				Throwable cause = e.getCause() != null ? e.getCause() : e;
-				throw new RpcException("screenshot_failed", "Failed to capture screenshot: " + cause.getMessage());
+				if (cause instanceof RpcException rpc) throw rpc;
+				throw new RpcException("screenshot_failed", "Failed to capture screenshot.");
 			}
 		});
 
@@ -221,11 +232,18 @@ public final class VisionHandlers {
 	}
 
 	/** Encode a captured frame as a PNG base64 payload. */
-	private static JsonObject imageToJson(NativeImage image) throws IOException {
+	static JsonObject imageToJson(NativeImage image) throws IOException {
+		//? if >=1.21.2 {
 		Path tmp = Files.createTempFile("mcpfabric_shot", ".png");
-		image.writeToFile(tmp);
-		byte[] bytes = Files.readAllBytes(tmp);
-		Files.deleteIfExists(tmp);
+		byte[] bytes;
+		try {
+			image.writeToFile(tmp);
+			bytes = Files.readAllBytes(tmp);
+		} finally {
+			Files.deleteIfExists(tmp);
+		}
+		//?} else
+		/*byte[] bytes = image.asByteArray();*/
 		JsonObject o = new JsonObject();
 		o.addProperty("format", "png");
 		o.addProperty("width", image.getWidth());

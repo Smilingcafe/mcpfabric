@@ -6,10 +6,9 @@ import { fileURLToPath } from "node:url";
 
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { Client } from "@modelcontextprotocol/client";
-import { z } from "zod";
 
 // Runs against the compiled server: npm run build first (npm test does).
-import { TOOLS } from "../dist/tools.js";
+import { bridgeInputSchema, TOOLS } from "../dist/tools.js";
 import { UNTRUSTED_NOTICE } from "../dist/untrusted.js";
 
 const serverEntry = join(dirname(fileURLToPath(import.meta.url)), "..", "dist", "index.js");
@@ -27,6 +26,18 @@ const BRIDGE_TOOLS = {
   // info
   get_status: { method: "info.status", args: {} },
   list_capabilities: { method: "info.capabilities", args: {} },
+  // published LAN world
+  lan_scan: { method: "lan.scan", args: { center: pos, surfaceOnly: true }, invalid: { center: pos, radius: 9 } },
+  // native edits
+  edit_registry: { method: "edit.registry", args: { query: "stairs", limit: 64 }, invalid: { limit: 65 } },
+  edit_inspect: { method: "edit.inspect", args: { ...pos }, invalid: { ...pos, y: 1.5 } },
+  edit_plan: {
+    method: "edit.plan",
+    args: { mode: "minimal", options: { sync: true, blockTick: 4 }, blocks: [{ ...pos, state: "minecraft:chest[facing=east]", nbt: "{Items:[]}" }, { ...corner, state: "example:panel" }] },
+    invalid: { blocks: [], mode: "fast" },
+  },
+  edit_status: { method: "edit.status", args: { id: uuid, offset: 4, limit: 128 }, invalid: { id: uuid, offset: -1 } },
+  edit_control: { method: "edit.control", args: { id: uuid, action: "commit", confirm: true }, invalid: { id: uuid, action: "commit" } },
   // world (read)
   get_block: { method: "world.getBlock", args: { ...pos }, invalid: { x: 10, y: 64 } },
   get_blocks_region: { method: "world.getBlocks", args: { from: pos, to: corner, includeAir: true, includeState: true }, invalid: { from: pos, to: corner, maxBlocks: 0 } },
@@ -86,6 +97,7 @@ const BRIDGE_TOOLS = {
   drop_slot: { method: "inventory.dropSlot", args: { slot: 40 }, invalid: { slot: 41 } },
   swap_slots: { method: "inventory.swapSlots", args: { slotA: 0, slotB: 36 }, invalid: { slotA: 0, slotB: 46 } },
   // vision
+  capture_view: { method: "vision.view", args: { view: { type: "overhead", target: pos, height: 24 } }, image: true, invalid: { view: { type: "overhead", target: pos, height: 0 } } },
   screenshot: { method: "vision.screenshot", args: { marks: true }, image: true, invalid: { marks: "yes" } },
   describe_scene: { method: "vision.describeScene", args: { rayColumns: 3, rayRows: 3 }, invalid: { rayColumns: 34 } },
   // navigation
@@ -142,7 +154,7 @@ test("every bridge tool maps to its method and validates its arguments", () => {
     const tool = toolNamed(name);
     assert.equal(tool.method, entry.method, `${name} calls the wrong bridge method`);
     assert.equal(tool.kind === "image", !!entry.image, `${name} renders the wrong result kind`);
-    const schema = z.object(tool.inputSchema);
+    const schema = bridgeInputSchema(tool);
     const ok = schema.safeParse(entry.args);
     assert.ok(ok.success, `${name} rejects valid arguments: ${ok.error?.message}`);
     if (entry.invalid) assert.equal(schema.safeParse(entry.invalid).success, false, `${name} accepts invalid arguments ${JSON.stringify(entry.invalid)}`);
@@ -175,6 +187,13 @@ before(async () => {
       const error = failNext;
       failNext = undefined;
       return reply({ ok: false, error });
+    }
+    if (method === "vision.view" && params.view.type === "orbit") {
+      const pose = { x: 1, y: 64, z: 3, yaw: params.view.azimuth, pitch: 22.5 };
+      return reply({ ok: true, result: { format: "png", base64: PNG, width: 2, height: 1, dimension: "minecraft:overworld", gameTick: 1234, pose } });
+    }
+    if (method === "vision.view" && params.view.type === "overhead") {
+      return reply({ ok: true, result: { format: "png", base64: PNG, width: 2, height: 1, dimension: "minecraft:overworld", gameTick: 1236 } });
     }
     if (method === "vision.screenshot") return reply({ ok: true, result: { format: "png", base64: PNG, width: 2, height: 1 } });
     return reply({ ok: true, result: { echoed: method } });
@@ -220,7 +239,7 @@ test("every bridge tool forwards its parsed arguments to its method", async () =
     assert.equal(call.method, entry.method, `${name} called the wrong method`);
     assert.equal(call.auth, `Bearer ${TOKEN}`, `${name} did not send the token`);
     // Defaults from the schema are applied before the call, as the MCP SDK parses the arguments.
-    const parsed = z.object(toolNamed(name).inputSchema).parse(entry.args);
+    const parsed = bridgeInputSchema(toolNamed(name)).parse(entry.args);
     if (toolNamed(name).supervised) {
       // The MCP server adds the session and a growing sequence number; the model passes neither.
       const { session, seq, ...rest } = call.params;
@@ -262,9 +281,100 @@ test("invalid arguments are refused before they reach the bridge", async () => {
   }
 });
 
+test("LAN scans use bounded dimensions, explicit host access and untrusted results", async () => {
+  const tool = toolNamed("lan_scan");
+  assert.equal(tool.fullToken, true);
+  assert.equal(tool.annotations.readOnlyHint, true);
+  assert.equal(tool.untrusted, true);
+  assert.deepEqual(bridgeInputSchema(tool).parse({ center: pos }), { center: pos, radius: 4, height: 2 });
+  received.length = 0;
+  for (const args of [{}, { center: { ...pos, x: 2.5 } }, { center: pos, height: 5 }, { center: pos, radius: 0 }]) {
+    assert.equal((await client.callTool({ name: "lan_scan", arguments: args })).isError, true);
+  }
+  assert.equal(received.length, 0);
+  failNext = { code: "capability_disabled", message: "LAN perception is disabled." };
+  const result = await client.callTool({ name: "lan_scan", arguments: { center: pos, dimension: "minecraft:overworld", radius: 8, height: 4 } });
+  assert.equal(result.isError, true);
+  assert.match(result.content[0].text, /capability_disabled/);
+});
+
+test("native edit parameters are checked before forwarding to the bridge", async () => {
+  const blocks = [{ ...pos, state: "minecraft:glass" }];
+  const region = { from: pos, to: corner, operation: "copy", destination: { ...pos, y: 90 }, rotation: 90, mirror: "left_right" };
+  const args = { region, options: { neighbors: true, shapes: true, fluidTick: 120000 } };
+  received.length = 0;
+  assert.equal((await client.callTool({ name: "edit_plan", arguments: args })).isError, undefined);
+  assert.deepEqual(received.pop().params, args);
+  for (const [name, params] of [
+    ["edit_plan", { snapshotId: uuid }],
+    ["edit_plan", { region: { from: pos, to: corner, operation: "snapshot" } }],
+    ["edit_control", { action: "stop" }],
+    ["edit_control", { id: uuid, action: "verify" }],
+  ]) {
+    assert.equal((await client.callTool({ name, arguments: params })).isError, undefined);
+    assert.deepEqual(received.pop().params, params);
+  }
+  for (const invalid of [
+    {}, { blocks, region }, { blocks, snapshotId: uuid }, { blocks: [] }, { blocks: [...blocks, ...blocks] }, { snapshotId: "invalid" }, { region: { ...region, rotation: 45 } },
+    { region: { ...region, destination: undefined } }, { region: { operation: "replace", from: pos, to: corner, state: "minecraft:glass" } },
+    { blocks, mode: "raw", options: { neighbors: true } }, { blocks, mode: "raw", options: { shapes: true } },
+    { blocks, options: { fluidTick: 0 } }, { blocks, options: { unknown: true } },
+  ]) {
+    assert.equal((await client.callTool({ name: "edit_plan", arguments: invalid })).isError, true);
+  }
+  assert.equal((await client.callTool({ name: "edit_control", arguments: { action: "cancel" } })).isError, true);
+  for (const action of ["commit", "undo", "redo"]) {
+    assert.equal((await client.callTool({ name: "edit_control", arguments: { id: uuid, action, confirm: false } })).isError, true);
+  }
+  assert.equal(received.length, 0);
+});
+
+test("all native edit tools require the full token and wrap untrusted results", () => {
+  const edits = TOOLS.filter((t) => t.method.startsWith("edit."));
+  assert.equal(edits.length, 5);
+  for (const tool of edits) {
+    assert.equal(tool.fullToken, true, tool.name);
+    assert.equal(tool.untrusted, true, tool.name);
+  }
+});
+
 test("a bridge error comes back as a tool error with its code", async () => {
   failNext = { code: "capability_disabled", message: "World writes are disabled", data: { flag: "enableWorldWrites" } };
   const result = await client.callTool({ name: "set_block", arguments: BRIDGE_TOOLS.set_block.args });
   assert.equal(result.isError, true);
   assert.equal(result.content[0].text, 'Bridge error [capability_disabled]: World writes are disabled\n{"flag":"enableWorldWrites"}');
+});
+
+test("capture_view survey pins the target and returns one labelled PNG per authenticated call", async () => {
+  received.length = 0;
+  const view = { type: "survey", from: corner, to: pos, azimuths: [0, 135] };
+  const result = await client.callTool({ name: "capture_view", arguments: { view } });
+  assert.equal(result.isError, undefined);
+  assert.deepEqual(received.map(c => c.params.view.type), ["orbit", "orbit", "overhead"]);
+  assert.deepEqual(received.slice(0,2).map(c => c.params.view.azimuth), [0, 135]);
+  const meta = result.structuredContent;
+  assert.deepEqual(meta.target, { x: 12.5, y: 67.5, z: -2.5 });
+  assert.equal(meta.frames.length, 3);
+  assert.equal(meta.frames[1].pose.yaw, 135);
+  assert.equal(meta.frames[2].gameTick, 1236);
+  assert.equal(meta.frames[2].dimension, "minecraft:overworld");
+  for (const [i, call] of received.entries()) {
+    assert.equal(call.auth, "Bearer " + TOKEN);
+    assert.equal(call.method, "vision.view");
+    assert.deepEqual(call.params.view.target, meta.target);
+    assert.equal(meta.frames[i].base64, undefined);
+    assert.deepEqual(meta.frames[i].view, call.params.view);
+    assert.ok(result.content[2*i].text.includes(meta.frames[i].label));
+    assert.deepEqual(result.content[2*i+1], { type: "image", data: PNG, mimeType: "image/png" });
+  }
+});
+
+test("single capture exposes render pose without duplicating the PNG", async () => {
+  const view = { type: "orbit", target: pos, radius: 24, height: 7, azimuth: 25 };
+  const r = await client.callTool({ name: "capture_view", arguments: { view } });
+  assert.equal(r.structuredContent.pose.yaw, 25);
+  assert.equal(r.structuredContent.dimension, "minecraft:overworld");
+  assert.equal(r.structuredContent.gameTick, 1234);
+  assert.equal(r.structuredContent.base64, undefined);
+  assert.equal(r.content[0].data, PNG);
 });

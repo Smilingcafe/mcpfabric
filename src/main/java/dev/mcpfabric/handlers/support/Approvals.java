@@ -63,6 +63,8 @@ public final class Approvals {
 					|| params.get("action").isJsonPrimitive() && "query".equalsIgnoreCase(params.get("action").getAsString());
 			return query ? null : "command";
 		}
+		if ("edit.control".equals(method) && params != null && params.has("action") && params.get("action").isJsonPrimitive()
+				&& Set.of("commit", "undo", "redo").contains(params.get("action").getAsString())) return "world_write";
 		return GROUP_OF.get(method);
 	}
 

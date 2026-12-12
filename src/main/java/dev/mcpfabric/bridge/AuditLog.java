@@ -38,7 +38,7 @@ public final class AuditLog {
 			"inventory.dropSlot", "container.click", "container.transfer", "craft.place",
 			"session.join", "ui.click", "ui.setText",
 			"supervised.setBlock", "supervised.command", "supervised.enterWorld", "supervised.leaveWorld",
-			"dev.tick");
+			"dev.tick", "edit.plan", "edit.control");
 	/** Params that only identify the caller's session; they say nothing about the action. */
 	private static final Set<String> SKIPPED = Set.of("session", "seq");
 	private static final int MAX_VALUE = 200;
@@ -84,6 +84,17 @@ public final class AuditLog {
 		JsonObject p = new JsonObject();
 		if (params != null) {
 			for (Map.Entry<String, JsonElement> e : params.entrySet()) {
+				if (method.startsWith("edit.")) {
+					if (!e.getValue().isJsonPrimitive()) continue;
+					String value = e.getValue().getAsString();
+					boolean safe = switch (e.getKey()) {
+						case "id" -> value.matches("[a-f0-9-]{36}");
+						case "action" -> Set.of("commit", "verify", "undo", "redo", "pause", "resume", "cancel", "stop").contains(value);
+						case "mode" -> Set.of("minimal", "normal", "raw").contains(value);
+						default -> false;
+					};
+					if (!safe) continue;
+				}
 				if (!SKIPPED.contains(e.getKey())) p.add(e.getKey(), shorten(e.getValue()));
 			}
 		}

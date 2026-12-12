@@ -208,6 +208,7 @@ public final class WorldHandlers {
 			int x = (int) Math.floor(ctx2.getDouble("x"));
 			int y = (int) Math.floor(ctx2.getDouble("y"));
 			int z = (int) Math.floor(ctx2.getDouble("z"));
+			if (McpFabric.config().enableNativeEdit && McpFabric.router().has("edit.plan")) throw RpcException.unavailable("Use edit.plan and edit.control while native editing is enabled.");
 			String block = ctx2.getString("blockId");
 			Gates.dataTags(block);
 			JsonObject o = CommandRunner.run(server, level, "setblock " + x + " " + y + " " + z + " " + block).toJson();
@@ -222,6 +223,7 @@ public final class WorldHandlers {
 			ServerLevel level = Levels.resolve(server, ctx2.optString("dimension", null));
 			BlockPos from = blockPos(ctx2.getVec3("from"));
 			BlockPos to = blockPos(ctx2.getVec3("to"));
+			if (McpFabric.config().enableNativeEdit && McpFabric.router().has("edit.plan")) throw RpcException.unavailable("Use edit.plan and edit.control while native editing is enabled.");
 			String block = ctx2.getString("blockId");
 			Gates.dataTags(block);
 			String cmd = String.format("fill %d %d %d %d %d %d %s",

@@ -150,12 +150,16 @@ public final class HttpBridgeServer {
 			return;
 		}
 
-		String method = req.has("method") && !req.get("method").isJsonNull() ? req.get("method").getAsString() : null;
+		String method = req.has("method") && req.get("method").isJsonPrimitive() ? req.get("method").getAsString() : null;
 		JsonObject params = req.has("params") && req.get("params").isJsonObject() ? req.getAsJsonObject("params") : new JsonObject();
 
+		if (cfg.editorOnly && !ReadAccess.editorMethod(method)) {
+			respond(ex, 403, Json.GSON.toJson(Json.envelopeError("forbidden", "Editor-only bridge.", null)));
+			return;
+		}
 		if (access == Access.READ && !ReadAccess.allowed(method)) {
 			respond(ex, 403, Json.GSON.toJson(Json.envelopeError("forbidden",
-					"This token may only read the game; '" + method + "' needs the full token.", null)));
+					"This method requires the full token.", null)));
 			return;
 		}
 		JsonObject env = router.dispatch(method, params);
@@ -165,6 +169,10 @@ public final class HttpBridgeServer {
 	private void handleEvents(HttpExchange ex) throws IOException {
 		if (fromBrowser(ex) || !authorize(ex)) return;
 
+		if (cfg.editorOnly) {
+			respond(ex, 403, Json.GSON.toJson(Json.envelopeError("forbidden", "Editor-only bridge.", null)));
+			return;
+		}
 		Set<String> filter = parseTypeFilter(ex.getRequestURI().getQuery());
 		// Each stream holds a worker thread for as long as the client stays connected.
 		SseHub.Subscriber sub = sse.register(filter);

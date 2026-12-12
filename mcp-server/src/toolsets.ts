@@ -11,6 +11,7 @@
 const METHOD_GROUPS: Record<string, string> = {
   info: "info",
   world: "world",
+  edit: "edit",
   entities: "entities",
   players: "operator",
   command: "operator",
@@ -23,6 +24,7 @@ const METHOD_GROUPS: Record<string, string> = {
   nav: "player",
   recorder: "player",
   vision: "vision",
+  lan: "vision",
   screen: "session",
   session: "session",
   ui: "ui",
@@ -117,8 +119,8 @@ export function servesHints(groups: Set<string>, annotations: { readOnlyHint: bo
 export const TOOL_PROFILES: Record<string, readonly string[]> = {
   all: TOOL_GROUPS,
   play: ["info", "player", "vision", "chat", "events", "session", "agent", "script"],
-  admin: ["info", "world", "entities", "operator", "chat", "events"],
-  build: ["info", "world", "vision", "chat"],
+  admin: ["info", "world", "edit", "entities", "operator", "chat", "events"],
+  build: ["info", "world", "edit", "vision", "chat"],
 };
 
 /** The group of a bridge tool, from its RPC method. */

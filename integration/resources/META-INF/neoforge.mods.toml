@@ -1,0 +1,8 @@
+modLoader = "javafml"
+loaderVersion = "[1,)"
+license = "MIT"
+
+[[mods]]
+modId = "mcpfabric_test"
+version = "1.0.0"
+displayName = "MCPFabric native editing GameTests"

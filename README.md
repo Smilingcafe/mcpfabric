@@ -1,7 +1,19 @@
+# MCPFabric Enhanced
+
+This fork extends [denfry/mcpfabric](https://github.com/denfry/mcpfabric) for Codex and other MCP clients. Use the **1.21.1 NeoForge enhanced JAR and local MCP Server together**. The upstream Modrinth and npm links below refer to the original distributions. The mod ID stays `mcpfabric`.
+
+[中文安装与配置](docs/guide-zh.md) · [全部工具](docs/tools-zh.md) · [原生编辑](docs/edit-zh.md) · [局域网感知](docs/lan-zh.md) · [独立相机](docs/observation-zh.md) · [双实例设计实拍](docs/design-zh.md) · [投影转换](docs/schematic-zh.md) · [支持矩阵与验收报告](docs/acceptance-zh.md)
+
+For design work use `capture_view` with `type: "survey"` on a pinned spectator and `lan_scan` with `surfaceOnly: true` on the host. [The walkthrough](docs/design-zh.md) pairs both views with a preview-only JSON loader and a reproducible example.
+
+Native edits are opt-in. Start with a disposable world. The default local approval requires an operator to review the preview and authorize each commit, undo or redo. Keep the authenticated bridge on loopback, including when opening a game to LAN.
+
+---
+
 <div align="center">
   <img src="docs/assets/mcpfabric-icon-512.png" alt="MCP Fabric grass block, AI network, and bridge emblem" width="180" height="180">
 
-# MCP Fabric — AI control for Minecraft
+## MCP Fabric — AI control for Minecraft
 
 **Let Claude and other MCP clients see, understand, and play Minecraft through 70+ tools.**
 
@@ -134,9 +146,7 @@ The MCP server needs **Node.js ≥ 22.16** (the agent runtime uses the built-in 
 
 Per-version jars land in `versions/<node>/build/libs/`.
 
-> **JDK note.** 1.21.x builds need **JDK 21**; the 26.x line needs **JDK 25**. Loom requires the
-> Gradle daemon to run on a JDK at least as new as the Minecraft version, so to build 26.x (or
-> `chiseledBuild`) run Gradle on JDK 25 with JDK 21 also installed. See
+> **JDK note.** Stonecutter 0.10.1 requires **JDK 25** for Gradle. Install **JDK 21** as well for the 1.21.x toolchain. See
 > [CONTRIBUTING.md](CONTRIBUTING.md#jdk-requirements).
 
 > **Network note.** If the first build fails with `Remote host terminated the handshake` while
@@ -280,8 +290,8 @@ Every tool takes up model context, and a model chooses better from 20 tools than
 | Profile | Groups | For |
 |---------|--------|-----|
 | `play`  | `player`, `vision`, `chat`, `events`, `session`, `agent`, `script` | playing as the local player |
-| `admin` | `world`, `entities`, `operator`, `chat`, `events` | running a server |
-| `build` | `world`, `vision`, `chat` | building with world edits |
+| `admin` | `world`, `edit`, `entities`, `operator`, `chat`, `events` | running a server |
+| `build` | `world`, `edit`, `vision`, `chat` | building with world edits |
 | `all`   | every group (the default) | |
 
 The other groups are `ui`, `supervised`, `devtools` and `script` (`run_script` and the skills), e.g. `MCPFABRIC_TOOLSETS=play,ui` or
@@ -364,6 +374,7 @@ claude --dangerously-load-development-channels server:mcpfabric
 ## Tools (70+)
 
 **info** — `get_status`, `list_capabilities`
+**edit (1.21.1, opt-in)** — `edit_registry`, `edit_inspect`, `edit_plan`, `edit_status`, `edit_control` ([编辑与核验](docs/edit-zh.md))
 **world (read)** — `get_block`, `get_blocks_region`, `find_blocks`, `get_time_and_weather`, `list_dimensions`, `raycast`
 **world (write)** — `set_block`, `fill_blocks`, `set_time`, `set_weather`
 **entities** — `query_entities`, `get_entity`, `summon_entity`, `remove_entity`
@@ -374,7 +385,8 @@ claude --dangerously-load-development-channels server:mcpfabric
 **control (client)** — `set_movement`, `stop_movement`, `look`, `look_at`, `jump`, `start_using_item`, `stop_using_item`, `run_sequence`, `sequence_status`
 **interact (client)** — `break_block`, `place_block`, `place_block_at` (into a cell with a given facing/half/hinge), `use_item`, `attack_entity`, `use_entity`, `drop_held_item`
 **inventory (client)** — `select_hotbar_slot`, `drop_slot`, `swap_slots`
-**vision (client)** — `screenshot` (PNG for vision models; `marks: true` numbers the mobs and players in view and lists their uuids), `describe_scene`
+**vision (LAN host)** — [`lan_scan`](docs/lan-zh.md) (1.21.1, published integrated world only, requires full token, `enableLanPerception` and `enableVision`).
+**vision (client)** — `screenshot` (PNG for vision models; `marks: true` numbers the mobs and players in view and lists their uuids), `describe_scene`, [`capture_view`](docs/observation-zh.md) (1.21.1 only, full token and pinned spectator account, orbit/overhead/custom camera).
 **navigation (client)** — `navigate_to` (A\*: walks, swims, climbs ladders, opens doors, digs through blocks and pillars up), `navigation_status`, `stop_navigation`
 
 **recording (client)** — `start_recording`, `stop_recording` (the player's own actions as steps and a draft `mcpfabric-test` file: show the agent a task instead of describing it), `recording_status`
@@ -389,7 +401,7 @@ claude --dangerously-load-development-channels server:mcpfabric
 `goal_add`, `goal_update`, `goal_list`, `plan_craft`, `get_recipes`, `explore_next`,
 jobs `travel_to` / `explore` / `collect_blocks` / `craft_item` with `job_status` / `job_cancel`,
 `open_container` / `container_transfer` / `close_container`, building from a plan:
-`build_plan`, `build_verify`, `build_structure`, `import_schematic` / `export_schematic` (WorldEdit `.schem` files up to 64×64×64, in `~/.mcpfabric/schematics`); `open_dashboard` shows a live
+`build_plan`, `build_verify`, `build_structure`, `import_schematic` / `export_schematic` ([Sponge `.schem`, Litematic `.litematic` and Java structure `.nbt`](docs/schematic-zh.md) in `~/.mcpfabric/schematics`, default budget 262,144 cells); `open_dashboard` shows a live
 panel (position, vitals, job, map, goals, inventory and a STOP button) in hosts that render
 [MCP Apps](https://modelcontextprotocol.io/extensions/apps), such as Claude
 

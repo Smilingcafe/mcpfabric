@@ -229,6 +229,11 @@ const AGENT_TOOL_CASES: Record<string, (h: Harness) => Promise<void>> = {
     const out = await tool("import_schematic", { file: "hut", name: "hut2", origin: { x: 5, y: 64, z: 5 }, air: "empty" });
     assert.match(out, /^imported hut as plan hut2\n# plan hut2 · 3×3×3 \(x×y×z\) · 5 64 5 → 7 66 7 · 25 blocks · 2 must-be-empty/);
     assert.match(out, /materials: oak_planks×23 oak_door×1/);
+    for (const ext of ["nbt", "litematic"]) {
+      const file = "hut." + ext;
+      await tool("export_schematic", { name: "hut", file });
+      assert.match(await tool("import_schematic", { file, name: "hut3", origin: { x: 5, y: 64, z: 5 }, exact: true }), /25 blocks/);
+    }
     await assert.rejects(tool("import_schematic", { file: "hut" }), /needs name and origin/);
   },
   build_verify: async ({ world, tool }) => {

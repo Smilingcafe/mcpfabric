@@ -5,6 +5,7 @@ import com.google.gson.JsonObject;
 import dev.mcpfabric.McpFabric;
 import dev.mcpfabric.ServerHolder;
 import dev.mcpfabric.bridge.RpcRouter;
+import dev.mcpfabric.bridge.ReadAccess;
 import dev.mcpfabric.handlers.support.Takeover;
 import net.minecraft.server.MinecraftServer;
 
@@ -36,7 +37,10 @@ public final class InfoHandlers {
 			// so get_status stays responsive even when the server thread is busy/stalled.
 			o.addProperty("playerCount", serverPresent ? server.getPlayerCount() : 0);
 			o.add("capabilities", capabilities(client, serverPresent));
-			o.add("methods", router.methodNames());
+			var methods = router.methodNames();
+			if (McpFabric.config().editorOnly) methods.asList().removeIf(m -> !ReadAccess.editorMethod(m.getAsString()));
+			o.addProperty("editorOnly", McpFabric.config().editorOnly);
+			o.add("methods", methods);
 			return o;
 		});
 
@@ -46,6 +50,10 @@ public final class InfoHandlers {
 
 			JsonObject groups = new JsonObject();
 			groups.addProperty("info", true);
+			groups.addProperty("lan_perception", lan());
+			groups.addProperty("camera", camera(client));
+			groups.addProperty("native_edit_read", edit(serverPresent));
+			groups.addProperty("native_edit", edit(serverPresent) && McpFabric.config().enableWorldWrite);
 			groups.addProperty("world_read", serverPresent);
 			groups.addProperty("world_write", serverPresent && McpFabric.config().enableWorldWrite);
 			groups.addProperty("entities", serverPresent);
@@ -71,14 +79,44 @@ public final class InfoHandlers {
 			groups.addProperty("devtools", McpFabric.config().enableDevTools);
 
 			JsonObject o = new JsonObject();
+			if (McpFabric.config().editorOnly) {
+				for (String key : groups.keySet()) {
+					if (!key.equals("info") && !key.equals("lan_perception") && !key.startsWith("native_edit")) {
+						groups.addProperty(key, false);
+					}
+				}
+			}
 			o.add("groups", groups);
 			return o;
 		});
 	}
 
+	private static boolean lan() {
+		var c = McpFabric.config();
+		return c.requireAuth && c.enableLanPerception && c.enableVision && McpFabric.lanPublished();
+	}
+
+	private static boolean camera(boolean client) {
+		var c = McpFabric.config();
+		return client && !c.editorOnly && c.requireAuth && c.enableVision && c.agentPlayerUuid != null && !c.agentPlayerUuid.isBlank()
+				&& McpFabric.platform().minecraftVersion().equals("1.21.1");
+	}
+
+	private static boolean edit(boolean serverPresent) {
+		var c = McpFabric.config();
+		return serverPresent && c.requireAuth && c.enableNativeEdit && c.enableVision && McpFabric.router().has("edit.plan");
+	}
+
 	private static JsonArray capabilities(boolean client, boolean serverPresent) {
 		JsonArray a = new JsonArray();
 		a.add("info");
+		if (lan()) a.add("lan_perception");
+		if (camera(client)) a.add("camera");
+		if (edit(serverPresent)) {
+			a.add("native_edit_read");
+			if (McpFabric.config().enableWorldWrite) a.add("native_edit");
+		}
+		if (McpFabric.config().editorOnly) return a;
 		a.add("chat");
 		a.add("events");
 		if (McpFabric.config().enableSupervisedControl) a.add("supervised");

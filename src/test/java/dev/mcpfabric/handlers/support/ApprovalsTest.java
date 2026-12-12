@@ -19,6 +19,12 @@ class ApprovalsTest {
 		assertEquals("command", Approvals.groupOf("chat.send", json("{\"message\":\"/op Steve\"}")));
 		assertNull(Approvals.groupOf("chat.send", json("{\"message\":\"hello\"}")));
 		assertEquals("world_write", Approvals.groupOf("world.fill", json("{}")));
+		for (String action : new String[]{"commit", "undo", "redo"}) {
+			JsonObject params = new JsonObject();
+			params.addProperty("action", action);
+			assertEquals("world_write", Approvals.groupOf("edit.control", params));
+		}
+		assertNull(Approvals.groupOf("edit.control", json("{\"action\":\"stop\"}")));
 		assertEquals("players_admin", Approvals.groupOf("players.kick", json("{}")));
 		assertNull(Approvals.groupOf("control.look", json("{}")));
 		assertEquals("command", Approvals.groupOf("dev.tick", json("{\"action\":\"freeze\"}")));

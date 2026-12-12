@@ -140,8 +140,9 @@ export function compilePlan(plan: PlanInput): Compiled {
     if (ch === ANY || ch === EMPTY) throw new Error(`'${ch}' is reserved (' ' = any block, '.' = must stay empty)`);
     palette.set(ch, parseState(state));
   }
-  const width = Math.max(1, ...plan.layers.flatMap((l) => l.map((r) => [...r].length)));
-  const depth = Math.max(1, ...plan.layers.map((l) => l.length));
+  let width = 1;
+  for (const layer of plan.layers) for (const row of layer) width = Math.max(width, [...row].length);
+  const depth = plan.layers.reduce((n, layer) => Math.max(n, layer.length), 1);
   const place = (c: number, l: number, r: number): Pos => {
     const [x, z] = q === 0 ? [c, r] : q === 1 ? [depth - 1 - r, c] : q === 2 ? [width - 1 - c, depth - 1 - r] : [r, width - 1 - c];
     return { x: Math.floor(plan.origin.x) + x, y: Math.floor(plan.origin.y) + l, z: Math.floor(plan.origin.z) + z };
@@ -171,10 +172,17 @@ export function compilePlan(plan: PlanInput): Compiled {
 }
 
 function bounds(ps: Pos[]): { min: Pos; max: Pos } {
-  return {
-    min: { x: Math.min(...ps.map((p) => p.x)), y: Math.min(...ps.map((p) => p.y)), z: Math.min(...ps.map((p) => p.z)) },
-    max: { x: Math.max(...ps.map((p) => p.x)), y: Math.max(...ps.map((p) => p.y)), z: Math.max(...ps.map((p) => p.z)) },
-  };
+  const min = { x: Infinity, y: Infinity, z: Infinity };
+  const max = { x: -Infinity, y: -Infinity, z: -Infinity };
+  for (const p of ps) {
+    min.x = Math.min(min.x, p.x);
+    min.y = Math.min(min.y, p.y);
+    min.z = Math.min(min.z, p.z);
+    max.x = Math.max(max.x, p.x);
+    max.y = Math.max(max.y, p.y);
+    max.z = Math.max(max.z, p.z);
+  }
+  return { min, max };
 }
 
 // ----- block knowledge --------------------------------------------------------------------------
