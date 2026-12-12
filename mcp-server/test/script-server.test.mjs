@@ -92,3 +92,14 @@ test("a failing script is a tool error with its stack", async () => {
   assert.match(result.content[0].text, /error: TypeError: cannot read property 'x' of null/);
   assert.match(result.content[0].text, /script\.js:2/);
 });
+
+test("script helpers share native edit confirmation checks", async () => {
+  received.length = 0;
+  const result = await client.callTool({
+    name: "run_script",
+    arguments: { code: 'try { await mc.edit_control({ id: "0f8fad5b-d9cb-469f-a165-70867728950e", action: "commit" }); } catch (e) { return e.code; }' },
+  });
+  assert.equal(result.isError, undefined);
+  assert.match(result.content[0].text, /invalid_params/);
+  assert.equal(received.length, 0);
+});

@@ -18,7 +18,7 @@ import { createRequire } from "node:module";
 import { loadConfig, type ServerConfig } from "./config.js";
 import { BridgeClient, BridgeError, BridgeUnreachableError } from "./bridge.js";
 import { defaultDiscoveryPath, Discovery } from "./discovery.js";
-import { TOOLS, type ToolDef } from "./tools.js";
+import { bridgeInputSchema, TOOLS, type ToolDef } from "./tools.js";
 import { isLocalRequest } from "./local-request.js";
 import { drawMarks, pngSize } from "./marks.js";
 import { COMPACT, describeFor, groupOfMethod, READONLY, servesCompact, servesHints } from "./toolsets.js";
@@ -158,7 +158,7 @@ function registerTools(server: McpServer, games: Games, groups: Set<string>): vo
     const config = {
       title: def.title,
       description: describeFor(groups, def.description),
-      inputSchema: z.object(games.schema(def.inputSchema)),
+      inputSchema: bridgeInputSchema(def, games.schema(def.inputSchema)),
       ...(def.annotations ? { annotations: def.annotations } : {}),
     };
 

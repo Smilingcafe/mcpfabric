@@ -21,6 +21,15 @@ public final class ReadAccess {
 
 	private ReadAccess() {}
 
+	/** Dedicated builder mode excludes the legacy operator interfaces, including commands. */
+	public static boolean editorMethod(String method) {
+		return method != null && switch (method) {
+			case "info.status", "info.capabilities", "edit.plan", "edit.status", "edit.inspect",
+					"edit.registry", "edit.control", "lan.scan" -> true;
+			default -> false;
+		};
+	}
+
 	public static boolean allowed(String method) {
 		return method != null && METHODS.contains(method);
 	}

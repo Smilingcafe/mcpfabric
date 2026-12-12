@@ -2,7 +2,9 @@ package dev.mcpfabric.client;
 
 import dev.mcpfabric.McpFabric;
 import dev.mcpfabric.bridge.RpcRouter;
+import dev.mcpfabric.bridge.RpcException;
 import dev.mcpfabric.bridge.DiscoveryFile;
+import dev.mcpfabric.handlers.support.AgentIdentity;
 import dev.mcpfabric.handlers.support.Approvals;
 import dev.mcpfabric.client.handlers.ClientChatHandlers;
 import dev.mcpfabric.client.handlers.ContainerHandlers;
@@ -36,6 +38,29 @@ public final class McpFabricClient {
 			return;
 		}
 
+		// In a dedicated game directory bind actions to that account. Leave server-side
+		// edits and emergency stops independent of any player being logged in.
+		String pinned = McpFabric.config().agentPlayerUuid;
+		if (pinned == null || !pinned.isBlank()) {
+			router.setGuard((method, params) -> {
+				if (!method.startsWith("info.") && !method.startsWith("world.") && !method.startsWith("edit.")
+						&& !method.equals("control.stop") && !method.equals("supervised.stop") && !method.equals("nav.stop")) {
+					if (!McpFabric.config().requireAuth) {
+						throw RpcException.unavailable("A pinned client requires bridge authentication.");
+					}
+					ClientMc.call(() -> {
+						//? if <1.21.2
+						/*AgentIdentity.require(pinned, ClientMc.mc().getUser().getProfileId());*/
+						if (ClientMc.mc().player != null) AgentIdentity.require(pinned, ClientMc.player().getUUID());
+						//? if >=1.21.2
+						else throw RpcException.noClientPlayer();
+						return null;
+					});
+				}
+				Approvals.require(method, params);
+			});
+		}
+
 		LocalPlayerHandlers.register(router);
 		ControlHandlers.register(router);
 		InteractHandlers.register(router);
@@ -64,6 +89,8 @@ public final class McpFabricClient {
 		ClientEvents.onClientTick(client);
 		RecorderHandlers.onClientTick(client);
 		AiControl.onClientTick(client);
+		//? if <1.21.2
+		/*dev.mcpfabric.client.handlers.ViewCapture.tick(client);*/
 		SessionScreenHandlers.onClientTick(client);
 		SupervisedClientHandlers.onClientTick(client);
 	}

@@ -87,3 +87,8 @@ sourcesJar {
 }
 
 apply from: rootProject.file('gradle/modrinth.gradle')
+
+// Isolated NeoForge 1.21.1 test mod. It never contributes classes/assets to the shipped jars.
+if (project.minecraft_version == '1.21.1' && project.hasProperty('enhancedGameTests')) {
+	apply from: rootProject.file('integration/gametest.gradle')
+}

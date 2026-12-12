@@ -31,6 +31,12 @@ public final class McpFabric {
 	public static final String MOD_ID = "mcpfabric";
 	public static final Logger LOGGER = LoggerFactory.getLogger("mcpfabric");
 
+	private static volatile boolean lanPublished;
+
+	public static boolean lanPublished() {
+		return lanPublished;
+	}
+
 	private static Platform platform;
 	private static McpConfig config;
 	private static RpcRouter router;
@@ -79,6 +85,10 @@ public final class McpFabric {
 		// the bus through GameEvents.
 		InfoHandlers.register(router);
 		WorldHandlers.register(router);
+		//? if <1.21.2 {
+		/*dev.mcpfabric.handlers.edit.EditHandlers.register(router);
+		dev.mcpfabric.handlers.edit.LanScan.register(router);*/
+		//?}
 		EntityHandlers.register(router);
 		PlayerAdminHandlers.register(router);
 		CommandHandlers.register(router);
@@ -124,6 +134,9 @@ public final class McpFabric {
 	}
 
 	public static void onServerStopping(MinecraftServer server) {
+		//? if <1.21.2 {
+		/*dev.mcpfabric.handlers.edit.EditHandlers.stopping();*/
+		//?}
 		// Keep the bridge up across integrated-server restarts on the client; only stop it on a
 		// dedicated server shutdown.
 		if (!platform.isClient()) {
@@ -144,7 +157,11 @@ public final class McpFabric {
 	}
 
 	public static void onServerStopped(MinecraftServer server) {
+		lanPublished = false;
 		ServerHolder.set(null);
+		//? if <1.21.2 {
+		/*dev.mcpfabric.handlers.edit.EditHandlers.clear();*/
+		//?}
 		if (!platform.isClient()) supervisor.enterContext(null);
 	}
 
@@ -152,6 +169,10 @@ public final class McpFabric {
 	public static void onServerTick(MinecraftServer server) {
 		try {
 			eventBus.setTick(server.overworld().getGameTime());
+			//? if <1.21.2 {
+			/*lanPublished = platform.isClient() && !server.isDedicatedServer() && server.isPublished();
+			dev.mcpfabric.handlers.edit.EditHandlers.tick(server);*/
+			//?}
 		} catch (Throwable ignored) {
 		}
 	}

@@ -12,7 +12,7 @@ import { z } from "zod";
 import { BridgeError, BridgeUnreachableError } from "../bridge.js";
 import type { Bridge } from "../agent/body.js";
 import type { AgentRuntime } from "../agent/runtime.js";
-import { OVERWRITE, READ, TOOLS, type ToolAnnotations, type ToolDef } from "../tools.js";
+import { bridgeInputSchema, OVERWRITE, READ, TOOLS, type ToolAnnotations, type ToolDef } from "../tools.js";
 import { compileScript, DEFAULT_LIMITS, HostError, MAX_CODE_CHARS, MAX_TIMEOUT_MS, runScript, type ScriptHostApi, type ScriptLimits, type ScriptRun } from "./sandbox.js";
 import { SKILL_NAME, type ScriptSkill } from "./skills.js";
 
@@ -67,7 +67,7 @@ export class ScriptHost {
     if (!isPlainObject(params)) throw new HostError("invalid_params", `${def.name} takes an object of parameters`);
     let schema = this.schemas.get(def.name);
     if (!schema) {
-      schema = z.object(def.inputSchema);
+      schema = bridgeInputSchema(def);
       this.schemas.set(def.name, schema);
     }
     const parsed = schema.safeParse(params);

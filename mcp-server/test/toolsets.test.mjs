@@ -73,9 +73,18 @@ test("the server only serves the tools of the chosen sets", async () => {
   assert.ok(admin.includes("run_command") && admin.includes("get_status"));
 
   const play = await listTools("play");
+  assert.ok(play.includes("lan_scan") && groupOfMethod("lan.scan") === "vision");
   assert.ok(play.includes("agent_brief"), "play serves the agent tools");
   assert.ok(play.includes("navigate_to") && !play.includes("run_command") && !play.includes("set_block"));
   assert.equal(play.length, TOOLS.filter((t) => TOOL_PROFILES.play.includes(groupOfMethod(t.method))).length + AGENT_TOOLS.length + SCRIPT_TOOLS.length + DASHBOARD_TOOLS.length);
+});
+
+test("edit can be served separately and is omitted from readonly", async () => {
+  assert.ok(parseToolsets("build").has("edit"));
+  assert.ok(parseToolsets("admin").has("edit"));
+  const info = ["get_status", "list_capabilities"];
+  assert.deepEqual(await listTools("edit"), ["edit_control", "edit_inspect", "edit_plan", "edit_registry", "edit_status", ...info]);
+  assert.deepEqual(await listTools("edit,readonly"), info);
 });
 
 test("readonly serves only the tools that just read", async () => {
@@ -88,6 +97,7 @@ test("readonly serves only the tools that just read", async () => {
     if (def) assert.equal(def.annotations.readOnlyHint, true, `${n} is served under readonly`);
   }
   assert.ok(names.includes("get_block") && names.includes("agent_brief"));
+  assert.ok(!names.includes("lan_scan"));
   assert.ok(!names.includes("set_block") && !names.includes("run_command") && !names.includes("travel_to"));
 });
 

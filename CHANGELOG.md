@@ -7,6 +7,14 @@ All notable changes to this project are documented here. The format is based on
 ## [Unreleased]
 
 ### Added
+- Opt-in Minecraft 1.21.1 native editing for both loaders. `edit_registry`, `edit_inspect`,
+  `edit_plan`, `edit_status` and `edit_control` provide registry metadata, block entity data,
+  regional transforms, snapshots, batched transactions, rollback and verification.
+- `capture_view` on a pinned spectator client, and read-only `lan_scan` on a LAN host.
+  The new RPCs require authenticated full access. `editorOnly` restricts the HTTP bridge
+  to editor tools, LAN perception and status.
+- Support Sponge, Litematic and Java NBT structure files, local typed conversion and a
+  layered HTML preview. See the Chinese deployment guide and NeoForge integration tests.
 - `get_self` now also reports `botTick`: the bot controller's own tick count, the same
   clock `sequence_status` receipts are stamped with. Unlike `tick` (the player's tick
   count) it stays monotonic across a respawn or dimension change. Fabric and NeoForge.
