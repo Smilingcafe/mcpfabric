@@ -33,17 +33,17 @@
 | `edit_registry` | `{query?: 文本, offset?: 整数, limit?: 整数}` | 按方块 ID 过滤注册表，分页读取默认状态、属性和合法值。 |
 | `edit_inspect` | `{x: 整数, y: 整数, z: 整数, dimension?: 文本}` | 读取单格完整方块状态和可用的方块实体 SNBT。仅限已加载区块。 |
 | `edit_plan` | `{dimension?: 文本, mode?: "normal"/"minimal"/"raw", options?: {neighbors?: 布尔, shapes?: 布尔, sync?: 布尔, relight?: 布尔, blockTick?: 整数, fluidTick?: 整数}, blocks?: [{x: 整数, y: 整数, z: 整数, state: 文本, nbt?: 文本}], region?: {from: 格, to: 格, operation: "copy"/"move", destination: 格, rotation?: 0/90/180/270, mirror?: "none"/"left_right"/"front_back"} / {from: 格, to: 格, operation: "fill", state: 文本, nbt?: 文本} / {from: 格, to: 格, operation: "replace", filter: 文本, state: 文本, nbt?: 文本} / {from: 格, to: 格, operation: "delete"/"snapshot"}, snapshotId?: 文本}` | 以异构方块列表、区域操作或快照 ID 之一创建预览，保存返回的任务 ID。此步不提交。 |
-| `edit_status` | `{id: 文本, offset?: 整数, limit?: 整数}` | 按任务 ID 分页核对计划、进度、结果和核验差异。 |
+| `edit_status` | `{id: 文本, offset?: 整数, limit?: 整数}` | 按任务 ID 分页核对计划、包围盒、进度、回滚计数以及预期和实际状态差异。 |
 | `edit_control` | `{id?: 文本, action: "commit"/"pause"/"resume"/"cancel"/"undo"/"redo"/"verify"/"stop", confirm?: 布尔}` | 用 stop 中止全部活动编辑，其他操作须提供任务 ID。提交、撤销、重做前按编辑指南完成确认。 |
 
 ## 客户端视觉（vision）
 
 | 工具 | 参数 | 用法 |
 |---|---|---|
-| `lan_scan` | `{center: 格, dimension?: 文本, radius?: 整数, height?: 整数}` | 在已开放局域网的房主客户端采样非空气方块、光照、天空可见性、实体及人数。水平半径 1 至 8，垂直半径 1 至 4。 |
+| `lan_scan` | `{center: 格, dimension?: 文本, radius?: 整数, height?: 整数, surfaceOnly?: 布尔}` | 在已开放局域网的房主客户端采样非空气方块、光照、天空可见性、实体及人数。水平半径 1 至 8，垂直半径 1 至 4。 |
 | `screenshot` | `{marks?: 布尔}` | 捕获当前客户端的真实 PNG 画面，可附实体标记。注意画面可能包含聊天内容。 |
 | `describe_scene` | `{maxDistance?: 数, rayColumns?: 整数, rayRows?: 整数}` | 读取准星命中、视野采样等结构化场景数据。 |
-| `capture_view` | `{view: {type: "camera", eye: 点, yaw: 数, pitch: 数} / {type: "orbit", target: 点, azimuth: 数, radius: 数, height: 数} / {type: "overhead", target: 点, height: 数}}` | 从独立旁观账号按指定机位捕获一帧，环绕时逐次改变角度。 |
+| `capture_view` | `{view: {type: "camera", eye: 点, yaw: 数, pitch: 数} / {type: "orbit", target: 点, azimuth: 数, radius: 数, height: 数} / {type: "overhead", target: 点, height: 数} / {type: "survey", from: 格, to: 格, azimuths?: 数[], overhead?: 布尔}}` | 用独立旁观账号拍单帧或按包围盒自动拍摄最多五个机位，详见[视觉设计](design-zh.md)。 |
 
 ## 服务端世界（world）
 

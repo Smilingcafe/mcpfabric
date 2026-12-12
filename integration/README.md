@@ -24,3 +24,20 @@ node mcp-server/test/live-edit.mjs /path/to/disposable-server --disposable-super
 ```
 
 脚本运行两个独立 stdio MCP Server，核对认证、冲突、审批、快照、移动、撤销重做、暂停和停止回滚，记录批量写入总刻数及采样平均 MSPT。真实客户端测试见[观察指南](../docs/observation-zh.md)。
+
+## 双客户端 LAN 冲突回归
+
+`mcp-server/test/live-lan.mjs` 会写入方块并在临时实例中模拟一次性批准。禁止用于正式服或已有建筑所在位置。测试不会开启局域网，不能代替确认网络安全。请在受控网络、两个独立的游戏目录和一个可丢弃的主世界测试。不要修改认证设置。
+
+1. 使用 Minecraft Java 1.21.1、NeoForge 21.1.251 和这两个客户端均已安装的增强模组。保留 `host=127.0.0.1`、认证、完整和只读凭据、`enableVision=true`。在房主端设置桥接端口 25938、`enableLanPerception=true`、`enableNativeEdit=true`、`enableWorldWrite=true`、`requireLocalEditApproval=true` 和 `editBatchSize=32`。测试区域覆盖主世界 (-80,-64,-80) 到 (80,110,80)。先退出游戏再编辑配置。
+2. 按[观察员文档](../docs/observation-zh.md)配置第二账号，桥接端口改为 25939，绑定 UUID，关闭原生编辑、世界写入、玩家控制、命令和 UI 控制。两端分别启动，保持渲染。
+3. 房主在空白超平坦世界使用创造模式。先确认未开放的 `lan_scan` 被拒绝。房主开放 LAN，让第二个客户端通过多人游戏页面的 LAN 条目加入，取得旁观模式。只允许这两人在线。将房主定位于 (0.5,-60,-11.5)，朝向南，即 yaw=0、pitch=0。旁观者位于 (1.5,-59,-12.5)。保持 (0,-59,-9) 至 (48,-40,-9) 范围为空气且区块已加载。附近可以有用于巡检的静态建筑，避免更改扫描区。
+4. 构建 MCP Server 后，从项目根目录执行下方命令，最后一个目录必须还不存在。脚本将检查扫描覆盖、最高格、两人同时在线和旁观客户端权限。房主看到 `PAUSED` 后在 120 秒内用鼠标左键打掉 (0,-59,-9) 的玻璃，保持其他位置不动。
+
+```sh
+node mcp-server/test/live-lan.mjs /tmp/host /tmp/observer /tmp/results --disposable-superflat
+```
+
+脚本检查首次冲突所在阶段、恢复 979 格、跳过 1 格、两个端点为空气、五张不同 PNG、相机元数据和旁观者位置朝向。输出目录包括现场的扫描和图片，请保护隐私。测试异常退出时脚本会尝试取消在途事务，不保证还原，测试存档请整体丢弃。
+
+额外回归可在同类空白世界手动进行。在目标格南侧放支撑，房主持玻璃。重复破坏操作，在任务进入 `rolling_back` 后立刻对支撑右键放回玻璃。最终该格应为玻璃，`rollbackSkipped=1`。标准脚本断言目标为空气，重放同值场景请单独进行。测试前后若没有观察到中间状态，按值比较无法识别两次改动。

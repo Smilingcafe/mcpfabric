@@ -35,6 +35,7 @@
 {
   "center":{"x":12,"y":72,"z":12},
   "dimension":"minecraft:overworld",
+  "surfaceOnly":true,
   "radius":4,
   "height":2
 }
@@ -43,6 +44,8 @@
 - `center` 必填，三个坐标均为整数。`dimension` 可省略。
 - `radius` 为水平方向每侧格数，范围 1 至 8，默认 4。`height` 为上下每侧格数，范围 1 至 4，默认 2。示例覆盖 9 × 5 × 9 格，单次最多 17 × 9 × 17 格。
 - MCP 将数据放在 `structuredContent.data`。返回的 `center`、`dimension`、`radius` 和 `height` 标识本次扫描范围。`loaded`、`unloaded` 分别统计已加载和未加载的格数。结果缺少某格时须先检查是否有未加载位置。
+- `surfaceOnly` 默认关闭。设为 true 时，每列只返回本次扫描范围内最高的非空气格，按 Z 再按 X 递增排列。该位置可能在屋内，也可能是树冠或流体。扫描范围之外仍可能有遮挡。
+- `gameTick` 为服务端世界时间。`nonAir` 和按注册名汇总的 `materials` 始终统计范围内全部已加载的非空气格。无论是否只返回顶层，都可以核对材料占比。
 - `blocks` 仅包含非空气方块。每项含绝对坐标、完整方块状态 `state`、亮度 `light` 和是否可见天空 `skyVisible`。不返回方块实体 NBT。
 - `players` 为范围内玩家数量，`entities` 最多列出 64 个实体的类型和位置，`truncated` 表示列表是否截断。结果中不提供玩家姓名或实体 UUID。
 

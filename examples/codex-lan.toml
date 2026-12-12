@@ -1,0 +1,25 @@
+# 合并到 ~/.codex/config.toml，替换为本机的绝对路径。
+# 这里使用同一系统账户下的两个命名实例，认证由本机自动发现完成。
+[mcp_servers.mc_site]
+command = "node"
+args = ["/opt/mcpfabric-enhanced/mcp-server/dist/index.js"]
+tool_timeout_sec = 90
+
+[mcp_servers.mc_site.env]
+MCPFABRIC_TRANSPORT = "stdio"
+MCPFABRIC_INSTANCE = "builder"
+MCPFABRIC_TOOLSETS = "edit,vision"
+MCPFABRIC_AGENT = "0"
+MCPFABRIC_SCRIPTS = "0"
+
+[mcp_servers.mc_camera]
+command = "node"
+args = ["/opt/mcpfabric-enhanced/mcp-server/dist/index.js"]
+tool_timeout_sec = 90
+
+[mcp_servers.mc_camera.env]
+MCPFABRIC_TRANSPORT = "stdio"
+MCPFABRIC_INSTANCE = "architect-camera"
+MCPFABRIC_TOOLSETS = "vision"
+MCPFABRIC_AGENT = "0"
+MCPFABRIC_SCRIPTS = "0"

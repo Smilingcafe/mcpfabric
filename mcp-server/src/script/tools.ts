@@ -10,6 +10,7 @@
 import { z } from "zod";
 
 import { BridgeError, BridgeUnreachableError } from "../bridge.js";
+import { optionalSurvey } from "../observation.js";
 import type { Bridge } from "../agent/body.js";
 import type { AgentRuntime } from "../agent/runtime.js";
 import { bridgeInputSchema, OVERWRITE, READ, TOOLS, type ToolAnnotations, type ToolDef } from "../tools.js";
@@ -76,7 +77,8 @@ export class ScriptHost {
       throw new HostError("invalid_params", `invalid parameters for ${def.name}: ${issues}`);
     }
     try {
-      return await this.bridge.call(def.method, parsed.data as Record<string, unknown>);
+      const args = parsed.data as Record<string, unknown>;
+      return await (optionalSurvey(this.bridge, def.method, args, this.active?.abort.signal) ?? this.bridge.call(def.method, args));
     } catch (err) {
       if (err instanceof BridgeError) throw new HostError(err.code, err.message, err.data);
       if (err instanceof BridgeUnreachableError) throw new HostError("unreachable", err.message);
@@ -106,6 +108,7 @@ export class ScriptHost {
         this.api(),
         { args: opts.args, limits: { ...this.limits, timeoutMs }, signal: abort.signal },
       );
+      abort.abort(); // Do not start another survey frame after the VM has stopped.
       if (!run.ok && run.calls > 0) await this.releaseBody();
       return run;
     } finally {

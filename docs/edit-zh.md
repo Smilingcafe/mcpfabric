@@ -84,7 +84,7 @@
 {"id":"替换为计划事务ID","offset":0,"limit":64}
 ```
 
-`limit` 为 1 至 128，默认 16。每格列出 `x/y/z`、目标 `state`、可选 `nbt` 和 `before` 原状。下一页的 `offset` 增加实际返回的 `blocks.length`，直到达到 `total`。含较大实体时每页可能提前截止。预览页只表示方案，不随之后的世界变化实时刷新。
+`limit` 为 1 至 128，默认 16。规划完成后 `bounds.from` 与 `bounds.to` 给出已纳入计划的包围盒，包含两端，可传给相机巡检。每格列出 `x/y/z`、目标 `state`、可选 `nbt` 和 `before` 原状。下一页的 `offset` 增加实际返回的 `blocks.length`，直到达到 `total`。含较大实体时每页可能提前截止。预览页只表示方案，不随之后的世界变化实时刷新。
 
 ### 离线查看建筑
 
@@ -121,7 +121,7 @@ node dist/preview.js changes.html page1.json page2.json
 
 ### 核验与修正
 
-- `checking` 预检原状，`applying` 逐格复查并写入。观察 `processed`、`total`、`changed`、`paused`、`throttled`、当前服务器刻 `tick` 和服务器报告的滚动平均值 `averageMspt`。其他玩家可同时编辑，没有整区独占锁，规划和核验也会跨刻进行。
-- 若有冲突或异常，检查 `error` 和 `conflicts`。进入 `rolling_back` 时应等待结束。回滚会跳过在写入后再次被改变或不可安全恢复的格子，`rollbackSkipped` 非零时必须人工检查。即使任务回到 `done` 或 `undone` 也要检查错误字段。不要自动覆盖冲突。
+- `checking` 预检原状，`applying` 逐格复查并写入，`rechecking` 在提交、撤销和重做结束前按预算再读一遍各位置。某格在复查完后仍可能被其他玩家改动，跨刻复查不等于原子提交。观察 `processed`、`total`、`changed`、`paused`、`throttled`、当前服务器刻 `tick` 和服务器报告的滚动平均值 `averageMspt`。其他玩家可同时编辑，没有整区独占锁，规划和核验也会跨刻进行。
+- 若有冲突或异常，检查 `error`、`conflicts` 和首次冲突的 `conflictPhase`。最多 16 个 `samples` 给出坐标、实际状态、`expectedState` 和 `nbtMismatch`。`rolledBack` 记录回写并复读成功的格数。进入 `rolling_back` 时应等待结束。已经观察到冲突的格子，即使回滚期间变回原先写入的状态也会跳过。回滚时还会跳过当前值不符或不可安全恢复的格子，`rollbackSkipped` 非零时必须人工检查。即使任务回到 `done` 或 `undone` 也要检查错误字段。不要自动覆盖冲突。
 - 在 `preview`、`done` 或 `undone` 阶段调用 `edit_control`，参数为 `{"id":"替换为计划事务ID","action":"verify"}`。等待 `verifying` 结束，读取 `mismatches` 和最多 16 个实际状态样本 `samples`。比较对象始终是设计目标，撤销后存在差异属于预期。
 - 用 `edit_inspect` 检查样本点，用独立客户端的 `capture_view` 从四侧及上方检查外观。经过若干刻和区块重载后复核。如果某些连接或含水状态发生变化，重新规划小范围修正，查看预览并再次取得批准。

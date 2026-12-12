@@ -2,7 +2,9 @@
 
 This fork extends [denfry/mcpfabric](https://github.com/denfry/mcpfabric) for Codex and other MCP clients. Use the **1.21.1 NeoForge enhanced JAR and local MCP Server together**. The upstream Modrinth and npm links below refer to the original distributions. The mod ID stays `mcpfabric`.
 
-[中文安装与配置](docs/guide-zh.md) · [全部工具](docs/tools-zh.md) · [原生编辑](docs/edit-zh.md) · [局域网感知](docs/lan-zh.md) · [独立相机](docs/observation-zh.md) · [投影转换](docs/schematic-zh.md) · [支持矩阵与验收报告](docs/acceptance-zh.md)
+[中文安装与配置](docs/guide-zh.md) · [全部工具](docs/tools-zh.md) · [原生编辑](docs/edit-zh.md) · [局域网感知](docs/lan-zh.md) · [独立相机](docs/observation-zh.md) · [双实例设计实拍](docs/design-zh.md) · [投影转换](docs/schematic-zh.md) · [支持矩阵与验收报告](docs/acceptance-zh.md)
+
+For design work use `capture_view` with `type: "survey"` on a pinned spectator and `lan_scan` with `surfaceOnly: true` on the host. [The walkthrough](docs/design-zh.md) pairs both views with a preview-only JSON loader and a reproducible example.
 
 Native edits are opt-in. Start with a disposable world. The default local approval requires an operator to review the preview and authorize each commit, undo or redo. Keep the authenticated bridge on loopback, including when opening a game to LAN.
 

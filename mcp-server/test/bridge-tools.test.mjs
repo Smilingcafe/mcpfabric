@@ -27,7 +27,7 @@ const BRIDGE_TOOLS = {
   get_status: { method: "info.status", args: {} },
   list_capabilities: { method: "info.capabilities", args: {} },
   // published LAN world
-  lan_scan: { method: "lan.scan", args: { center: pos }, invalid: { center: pos, radius: 9 } },
+  lan_scan: { method: "lan.scan", args: { center: pos, surfaceOnly: true }, invalid: { center: pos, radius: 9 } },
   // native edits
   edit_registry: { method: "edit.registry", args: { query: "stairs", limit: 64 }, invalid: { limit: 65 } },
   edit_inspect: { method: "edit.inspect", args: { ...pos }, invalid: { ...pos, y: 1.5 } },
@@ -188,7 +188,14 @@ before(async () => {
       failNext = undefined;
       return reply({ ok: false, error });
     }
-    if (method === "vision.screenshot" || method === "vision.view") return reply({ ok: true, result: { format: "png", base64: PNG, width: 2, height: 1 } });
+    if (method === "vision.view" && params.view.type === "orbit") {
+      const pose = { x: 1, y: 64, z: 3, yaw: params.view.azimuth, pitch: 22.5 };
+      return reply({ ok: true, result: { format: "png", base64: PNG, width: 2, height: 1, dimension: "minecraft:overworld", gameTick: 1234, pose } });
+    }
+    if (method === "vision.view" && params.view.type === "overhead") {
+      return reply({ ok: true, result: { format: "png", base64: PNG, width: 2, height: 1, dimension: "minecraft:overworld", gameTick: 1236 } });
+    }
+    if (method === "vision.screenshot") return reply({ ok: true, result: { format: "png", base64: PNG, width: 2, height: 1 } });
     return reply({ ok: true, result: { echoed: method } });
   });
   await new Promise((resolve) => bridge.listen(0, "127.0.0.1", resolve));
@@ -336,4 +343,38 @@ test("a bridge error comes back as a tool error with its code", async () => {
   const result = await client.callTool({ name: "set_block", arguments: BRIDGE_TOOLS.set_block.args });
   assert.equal(result.isError, true);
   assert.equal(result.content[0].text, 'Bridge error [capability_disabled]: World writes are disabled\n{"flag":"enableWorldWrites"}');
+});
+
+test("capture_view survey pins the target and returns one labelled PNG per authenticated call", async () => {
+  received.length = 0;
+  const view = { type: "survey", from: corner, to: pos, azimuths: [0, 135] };
+  const result = await client.callTool({ name: "capture_view", arguments: { view } });
+  assert.equal(result.isError, undefined);
+  assert.deepEqual(received.map(c => c.params.view.type), ["orbit", "orbit", "overhead"]);
+  assert.deepEqual(received.slice(0,2).map(c => c.params.view.azimuth), [0, 135]);
+  const meta = result.structuredContent;
+  assert.deepEqual(meta.target, { x: 12.5, y: 67.5, z: -2.5 });
+  assert.equal(meta.frames.length, 3);
+  assert.equal(meta.frames[1].pose.yaw, 135);
+  assert.equal(meta.frames[2].gameTick, 1236);
+  assert.equal(meta.frames[2].dimension, "minecraft:overworld");
+  for (const [i, call] of received.entries()) {
+    assert.equal(call.auth, "Bearer " + TOKEN);
+    assert.equal(call.method, "vision.view");
+    assert.deepEqual(call.params.view.target, meta.target);
+    assert.equal(meta.frames[i].base64, undefined);
+    assert.deepEqual(meta.frames[i].view, call.params.view);
+    assert.ok(result.content[2*i].text.includes(meta.frames[i].label));
+    assert.deepEqual(result.content[2*i+1], { type: "image", data: PNG, mimeType: "image/png" });
+  }
+});
+
+test("single capture exposes render pose without duplicating the PNG", async () => {
+  const view = { type: "orbit", target: pos, radius: 24, height: 7, azimuth: 25 };
+  const r = await client.callTool({ name: "capture_view", arguments: { view } });
+  assert.equal(r.structuredContent.pose.yaw, 25);
+  assert.equal(r.structuredContent.dimension, "minecraft:overworld");
+  assert.equal(r.structuredContent.gameTick, 1234);
+  assert.equal(r.structuredContent.base64, undefined);
+  assert.equal(r.content[0].data, PNG);
 });

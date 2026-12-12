@@ -5,6 +5,8 @@
 - [全部工具与参数](tools-zh.md)
 - [预览、审批、编辑和核验](edit-zh.md)
 - [状态更新与方块实体限制](native-zh.md)
+- [双实例视觉设计与实拍案例](design-zh.md)
+- [Windows 启动验证](windows-zh.md)
 - [独立观察角色](observation-zh.md)
 - [玩家客户端开放局域网世界后的感知](lan-zh.md)
 - [投影导入、导出和转换](schematic-zh.md)

@@ -8,6 +8,7 @@ import dev.mcpfabric.bridge.RpcException;
 import dev.mcpfabric.client.ClientMc;
 import dev.mcpfabric.handlers.support.AgentIdentity;
 import dev.mcpfabric.handlers.support.Gates;
+import dev.mcpfabric.handlers.support.Levels;
 import dev.mcpfabric.handlers.support.ViewPose;
 import net.minecraft.client.Camera;
 import net.minecraft.client.CameraType;
@@ -36,8 +37,10 @@ public final class ViewCapture {
 	private final Marker marker;
 	private final boolean hideGui;
 	private int settled;
+	private final JsonObject metadata;
 
-	private ViewCapture(Minecraft mc, ViewPose pose, CompletableFuture<NativeImage> result) throws RpcException {
+	private ViewCapture(Minecraft mc, ViewPose pose, CompletableFuture<NativeImage> result, JsonObject metadata) throws RpcException {
+		this.metadata = metadata;
 		this.result = result;
 		this.pose = pose;
 		eye = new Vec3(pose.x(), pose.y(), pose.z());
@@ -74,11 +77,12 @@ public final class ViewCapture {
 	static JsonObject capture(ViewPose pose) throws RpcException {
 		CompletableFuture<NativeImage> frame = new CompletableFuture<>();
 		NativeImage pixels;
+		JsonObject metadata = new JsonObject();
 		try {
 			ClientMc.call(() -> {
 				if (active()) throw RpcException.unavailable("Another camera capture is running.");
 				Minecraft mc = ClientMc.mc();
-				ViewCapture next = new ViewCapture(mc, pose, frame);
+				ViewCapture next = new ViewCapture(mc, pose, frame, metadata);
 				if (frame.isDone()) return null;
 				current = next;
 				try {
@@ -104,7 +108,9 @@ public final class ViewCapture {
 			throw RpcException.unavailable("Client camera unavailable.");
 		}
 		try (pixels) {
-			return VisionHandlers.imageToJson(pixels);
+			JsonObject image = VisionHandlers.imageToJson(pixels);
+			metadata.entrySet().forEach(e -> image.add(e.getKey(), e.getValue()));
+			return image;
 		} catch (IOException | RuntimeException e) {
 			throw new RpcException("screenshot_failed", "Failed to encode camera image.");
 		}
@@ -138,6 +144,15 @@ public final class ViewCapture {
 				return;
 			}
 			if (++shot.settled < 2) return;
+			JsonObject pose = new JsonObject();
+			pose.addProperty("x", camera.getPosition().x);
+			pose.addProperty("y", camera.getPosition().y);
+			pose.addProperty("z", camera.getPosition().z);
+			pose.addProperty("yaw", camera.getYRot());
+			pose.addProperty("pitch", camera.getXRot());
+			shot.metadata.add("pose", pose);
+			shot.metadata.addProperty("gameTick", mc.level.getGameTime());
+			shot.metadata.addProperty("dimension", Levels.dimensionId(mc.level));
 			NativeImage pixels = Screenshot.takeScreenshot(mc.getMainRenderTarget());
 			if (!shot.result.complete(pixels)) pixels.close();
 		} catch (RpcException e) {

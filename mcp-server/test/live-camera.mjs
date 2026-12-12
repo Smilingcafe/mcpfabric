@@ -44,7 +44,15 @@ async function frame(label, view) {
   assert.ok(width > 0 && height > 0);
   writeFileSync(join(directory, label + ".png"), png, { flag: "wx", mode: 0o600 });
   const digest = createHash("sha256").update(png).digest("hex");
-  if (view) digests.add(digest);
+  if (view) {
+    const meta = response.structuredContent;
+    assert.ok(meta.pose && meta.dimension && Number.isInteger(meta.gameTick));
+    assert.equal(meta.width, width);
+    assert.equal(meta.height, height);
+    assert.equal(meta.base64, undefined);
+    writeFileSync(join(directory, label + ".json"), JSON.stringify(meta,null,2), { flag: "wx", mode: 0o600 });
+    digests.add(digest);
+  }
   console.log(label, width, height, png.length, digest);
 }
 

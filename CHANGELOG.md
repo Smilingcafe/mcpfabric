@@ -7,6 +7,11 @@ All notable changes to this project are documented here. The format is based on
 ## [Unreleased]
 
 ### Added
+- Recheck earlier batches before completion, report conflict samples, rollback counts
+  and plan bounds, and exercise player interference on a published LAN world.
+- Labelled multi-view PNG surveys and camera poses, LAN column tops and material
+  counts, and a local JSON preview helper with a garden design example.
+- Add optional Sponge metadata and empty entity lists for third-party readers.
 - Opt-in Minecraft 1.21.1 native editing for both loaders. `edit_registry`, `edit_inspect`,
   `edit_plan`, `edit_status` and `edit_control` provide registry metadata, block entity data,
   regional transforms, snapshots, batched transactions, rollback and verification.
