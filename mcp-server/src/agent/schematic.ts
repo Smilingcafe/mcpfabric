@@ -1,31 +1,23 @@
 /**
- * Sponge schematics (`.schem`, the format of WorldEdit 7 and FastAsyncWorldEdit) to build plans and
- * back. Reads versions 1 to 3 and writes version 2, which every current WorldEdit reads. Only blocks
- * are carried: block entities (chest contents, sign text), entities and biomes are left out.
+ * Sponge, Litematic and Java structure files. Plans carry blocks. The offline projection
+ * converter also handles typed block entities, which stay outside model memory.
  *
  * Files live in one folder (MCPFABRIC_SCHEMATICS_DIR, default ~/.mcpfabric/schematics) and are named
  * without a path, so a model cannot read or write anywhere else.
  */
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { gunzipSync, gzipSync } from "node:zlib";
+import { readNbt, writeNbt, Scalar, compound, list, integer, type Nbt, type NbtCompound } from "./nbt.js";
 
 import { ANY, EMPTY, compilePlan, formatState, parseState, type PlanInput } from "./build.js";
 import type { Pos } from "./format.js";
 
-/** Most a plan may span on each axis (the build_plan schema allows 64 layers, rows and columns). */
-export const MAX_SIZE = 64;
-const MAX_FILE_BYTES = 4 * 1024 * 1024;
-const MAX_NBT_BYTES = 64 * 1024 * 1024;
-/**
- * Most tags one file may hold. A list of a million empty compounds is a few megabytes unpacked but
- * a million objects in memory, so the count is capped apart from the size (arrays count by element).
- */
-const MAX_NBT_NODES = 2_000_000;
+const MAX_FILE_BYTES = 16 * 1024 * 1024;
 /** The DataVersion written: Minecraft 1.21.1, the oldest version the mod supports. */
 const DATA_VERSION = 3955;
-const VOID = "minecraft:structure_void";
+export const VOID = "minecraft:structure_void";
 const AIR = new Set(["minecraft:air", "minecraft:cave_air", "minecraft:void_air"]);
 
 // ---- files ---------------------------------------------------------------------------------
@@ -42,10 +34,14 @@ export function shownPath(path: string, home: string = homedir()): string {
   return path;
 }
 
-/** A file name in the schematics folder: no folders, ends with .schem. */
+/** A file name in the schematics folder: no folders, defaults to .schem. */
+export function isSchematicName(name: string): boolean {
+  return /^[\w][\w .-]{0,79}\.(schem|litematic|nbt)$/.test(name) && !name.includes("..") && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])\./i.test(name);
+}
+
 export function schematicPath(file: string, dir = schematicsDir()): string {
-  const name = file.endsWith(".schem") ? file : `${file}.schem`;
-  if (!/^[\w][\w .-]{0,79}\.schem$/.test(name) || name.includes("..")) {
+  const name = /\.(schem|litematic|nbt)$/.test(file) ? file : `${file}.schem`;
+  if (!isSchematicName(name)) {
     throw new Error(`"${file}" is not a schematic file name: use letters, digits, spaces, '.', '_' or '-', without folders`);
   }
   return join(dir, name);
@@ -54,211 +50,45 @@ export function schematicPath(file: string, dir = schematicsDir()): string {
 export function readSchematicFile(file: string, dir = schematicsDir()): Buffer {
   const path = schematicPath(file, dir);
   if (!existsSync(path)) throw new Error(`no schematic "${file}" in ${shownPath(dir)}`);
-  if (statSync(path).size > MAX_FILE_BYTES) throw new Error(`"${file}" is larger than ${MAX_FILE_BYTES / 1024 / 1024} MiB`);
-  return readFileSync(path);
+  return boundedFile(path, MAX_FILE_BYTES);
+}
+
+export function boundedFile(path: string, max: number): Buffer {
+  if (!lstatSync(path).isFile()) throw new Error("expected a regular file");
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const stats = fstatSync(fd);
+    if (!stats.isFile() || stats.nlink > 1 || stats.size > max) throw new Error("invalid file or byte budget exceeded");
+    const data = Buffer.alloc(stats.size);
+    let used = 0;
+    while (used < data.length) {
+      const n = readSync(fd, data, used, data.length - used, used);
+      if (!n) throw new Error("file truncated");
+      used += n;
+    }
+    return data;
+  } finally {
+    closeSync(fd);
+  }
 }
 
 export function writeSchematicFile(file: string, data: Buffer, overwrite: boolean, dir = schematicsDir()): string {
   const path = schematicPath(file, dir);
   if (existsSync(path) && !overwrite) throw new Error(`"${file}" exists in ${shownPath(dir)}; pass overwrite to replace it`);
   mkdirSync(dir, { recursive: true });
-  writeFileSync(path, data);
-  return path;
-}
-
-// ---- NBT -----------------------------------------------------------------------------------
-
-type Nbt = number | bigint | string | Uint8Array | Int32Array | BigInt64Array | Nbt[] | NbtCompound;
-interface NbtCompound {
-  [key: string]: Nbt;
-}
-
-class Reader {
-  private pos = 0;
-  private nodes = 0;
-  constructor(private readonly buf: Buffer) {}
-
-  private spend(n: number): void {
-    this.nodes += n;
-    if (this.nodes > MAX_NBT_NODES) throw new Error(`the schematic holds more than ${MAX_NBT_NODES} tags`);
-  }
-
-  private need(n: number): void {
-    if (this.pos + n > this.buf.length) throw new Error("the schematic is truncated");
-  }
-  byte(): number {
-    this.need(1);
-    return this.buf.readInt8(this.pos++);
-  }
-  short(): number {
-    this.need(2);
-    const v = this.buf.readInt16BE(this.pos);
-    this.pos += 2;
-    return v;
-  }
-  int(): number {
-    this.need(4);
-    const v = this.buf.readInt32BE(this.pos);
-    this.pos += 4;
-    return v;
-  }
-  string(): string {
-    const n = this.short() & 0xffff;
-    this.need(n);
-    const s = this.buf.toString("utf8", this.pos, this.pos + n);
-    this.pos += n;
-    return s;
-  }
-  count(): number {
-    const n = this.int();
-    if (n < 0) throw new Error("the schematic has a negative length");
-    return n;
-  }
-
-  payload(type: number, depth: number): Nbt {
-    if (depth > 64) throw new Error("the schematic nests too deeply");
-    this.spend(1);
-    switch (type) {
-      case 1:
-        return this.byte();
-      case 2:
-        return this.short();
-      case 3:
-        return this.int();
-      case 4: {
-        this.need(8);
-        const v = this.buf.readBigInt64BE(this.pos);
-        this.pos += 8;
-        return v;
-      }
-      case 5: {
-        this.need(4);
-        const v = this.buf.readFloatBE(this.pos);
-        this.pos += 4;
-        return v;
-      }
-      case 6: {
-        this.need(8);
-        const v = this.buf.readDoubleBE(this.pos);
-        this.pos += 8;
-        return v;
-      }
-      case 7: {
-        const n = this.count();
-        this.need(n);
-        const v = new Uint8Array(this.buf.subarray(this.pos, this.pos + n));
-        this.pos += n;
-        return v;
-      }
-      case 8:
-        return this.string();
-      case 9: {
-        const t = this.byte();
-        const n = this.count();
-        if (t === 0 && n > 0) throw new Error("the schematic has a list of nothing");
-        // Every element takes at least one byte (an empty compound), so a count past the bytes left is a lie.
-        this.need(n);
-        this.spend(n);
-        const out: Nbt[] = [];
-        for (let i = 0; i < n; i++) out.push(this.payload(t, depth + 1));
-        return out;
-      }
-      case 10: {
-        const out: NbtCompound = {};
-        for (;;) {
-          const t = this.byte();
-          if (t === 0) return out;
-          const name = this.string();
-          out[name] = this.payload(t, depth + 1);
-        }
-      }
-      case 11: {
-        const n = this.count();
-        this.spend(n);
-        this.need(n * 4);
-        const v = new Int32Array(n);
-        for (let i = 0; i < n; i++) v[i] = this.int();
-        return v;
-      }
-      case 12: {
-        const n = this.count();
-        this.spend(n);
-        this.need(n * 8);
-        const v = new BigInt64Array(n);
-        for (let i = 0; i < n; i++) {
-          v[i] = this.buf.readBigInt64BE(this.pos);
-          this.pos += 8;
-        }
-        return v;
-      }
-      default:
-        throw new Error(`the schematic has an unknown NBT tag ${type}`);
+  if (data.length > MAX_FILE_BYTES) throw new Error("output exceeds schematic byte budget");
+  if (overwrite) {
+    // Replace a directory entry without following its target or truncating hard links.
+    const tmp = join(dir, ".projection-" + randomUUID());
+    writeFileSync(tmp, data, { flag: "wx", mode: 0o600 });
+    try {
+      renameSync(tmp, path);
+    } catch (err) {
+      unlinkSync(tmp);
+      throw err;
     }
-  }
-
-  root(): NbtCompound {
-    if (this.byte() !== 10) throw new Error("not a schematic: the file does not start with a compound tag");
-    this.string();
-    return this.payload(10, 0) as NbtCompound;
-  }
-}
-
-/** Writes the few tag types a version 2 schematic needs. */
-class Writer {
-  private chunks: Buffer[] = [];
-  private raw(b: Buffer): void {
-    this.chunks.push(b);
-  }
-  private head(type: number, name: string): void {
-    const n = Buffer.from(name, "utf8");
-    const b = Buffer.alloc(3);
-    b.writeInt8(type, 0);
-    b.writeUInt16BE(n.length, 1);
-    this.raw(b);
-    this.raw(n);
-  }
-  open(name: string): void {
-    this.head(10, name);
-  }
-  close(): void {
-    this.raw(Buffer.from([0]));
-  }
-  short(name: string, v: number): void {
-    this.head(2, name);
-    const b = Buffer.alloc(2);
-    b.writeInt16BE(v);
-    this.raw(b);
-  }
-  int(name: string, v: number): void {
-    this.head(3, name);
-    const b = Buffer.alloc(4);
-    b.writeInt32BE(v);
-    this.raw(b);
-  }
-  intArray(name: string, v: number[]): void {
-    this.head(11, name);
-    const b = Buffer.alloc(4 + v.length * 4);
-    b.writeInt32BE(v.length);
-    v.forEach((x, i) => b.writeInt32BE(x, 4 + i * 4));
-    this.raw(b);
-  }
-  bytes(name: string, v: Uint8Array): void {
-    this.head(7, name);
-    const b = Buffer.alloc(4);
-    b.writeInt32BE(v.length);
-    this.raw(b);
-    this.raw(Buffer.from(v));
-  }
-  emptyCompoundList(name: string): void {
-    this.head(9, name);
-    const b = Buffer.alloc(5);
-    b.writeInt8(10, 0);
-    b.writeInt32BE(0, 1);
-    this.raw(b);
-  }
-  done(): Buffer {
-    return Buffer.concat(this.chunks);
-  }
+  } else writeFileSync(path, data, { flag: "wx", mode: 0o600 });
+  return path;
 }
 
 function varints(bytes: Uint8Array, count: number): number[] {
@@ -270,6 +100,7 @@ function varints(bytes: Uint8Array, count: number): number[] {
     for (;;) {
       if (i >= bytes.length) throw new Error("the schematic's block data is shorter than its size");
       const b = bytes[i++]!;
+      if (shift === 28 && b > 7) throw new Error("invalid block palette index");
       value |= (b & 0x7f) << shift;
       if ((b & 0x80) === 0) break;
       shift += 7;
@@ -277,6 +108,7 @@ function varints(bytes: Uint8Array, count: number): number[] {
     }
     out.push(value);
   }
+  if (i !== bytes.length) throw new Error("extra block data beyond schematic size");
   return out;
 }
 
@@ -300,70 +132,243 @@ export interface Schematic {
   height: number;
   length: number;
   blocks: string[];
+  entities?: Map<number, NbtCompound>;
 }
 
-const num = (v: Nbt | undefined, what: string): number => {
-  if (typeof v !== "number") throw new Error(`not a schematic: ${what} is missing`);
-  return v;
-};
+/** Bound the volume, including gaps between Litematic regions, before allocating or iterating. */
+export function checkSize(width: number, height: number, length: number): number {
+  const budget = Number(process.env.MCPFABRIC_SCHEMATIC_BLOCKS ?? 262144);
+  if (!Number.isSafeInteger(budget) || budget < 1 || budget > 4194304) throw new Error("MCPFABRIC_SCHEMATIC_BLOCKS must be 1..4194304");
+  const n = width * height * length;
+  if (![width, height, length].every(x => Number.isSafeInteger(x) && x > 0) || n > budget) {
+    throw new Error(`schematic size ${width}x${height}x${length} is invalid or exceeds ${budget} cells`);
+  }
+  return n;
+}
+
+export function indexOf(s: Schematic, x: number, y: number, z: number): number {
+  if (x < 0 || y < 0 || z < 0 || x >= s.width || y >= s.height || z >= s.length) throw new Error("position outside schematic");
+  return (y * s.length + z) * s.width + x;
+}
+
+export function position(s: Schematic, i: number): number[] {
+  return [i % s.width, Math.floor(i / (s.width * s.length)), Math.floor(i / s.width) % s.length];
+}
+
+function xyz(v: Nbt): number[] {
+  if (v instanceof Int32Array) return [...v];
+  if (Array.isArray(v)) return v.map(integer);
+  const pos = compound(v);
+  return [pos.x, pos.y, pos.z].map(integer);
+}
+
+function triple(v: Nbt): [number, number, number] {
+  const values = xyz(v);
+  if (values.length !== 3) throw new Error("expected a position with three coordinates");
+  return values as [number, number, number];
+}
+
+function blockEntity(s: Schematic, i: number, tag: NbtCompound) {
+  if (s.blocks[i] === VOID) throw new Error("structure void cannot contain NBT");
+  const { x, y, z, ...data } = tag;
+  s.entities ??= new Map();
+  if (s.entities.has(i)) throw new Error("duplicate block entity");
+  s.entities.set(i, data);
+}
+
+function canonical(state: string): string {
+  if (typeof state !== "string" || state.length > 4096) throw new Error("invalid block state");
+  return formatState(parseState(state));
+}
+
+function paletteState(v: Nbt): string {
+  const { Name, Properties } = compound(v);
+  if (typeof Name !== "string") throw new Error("invalid palette");
+  const props = Properties === undefined ? {} : compound(Properties);
+  if (Object.values(props).some(p => typeof p !== "string")) throw new Error("invalid property");
+  return canonical(formatState({ id: Name, props: props as Record<string, string> }));
+}
+
+function stateAt(states: string[], index: number): string {
+  const state = states[index];
+  if (!state) throw new Error(`missing palette index ${index}`);
+  return state;
+}
+
+function readStructure(root: NbtCompound): Schematic {
+  const [width, height, length] = triple(root.size);
+  const s: Schematic = { width, height, length, blocks: new Array(checkSize(width, height, length)).fill(VOID) };
+  const states = list(root.palette ?? list(root.palettes)[0]).map(paletteState);
+  const used = new Set<number>();
+  for (const row of list(root.blocks)) {
+    const block = compound(row);
+    const i = indexOf(s, ...triple(block.pos));
+    if (used.has(i)) throw new Error("duplicate structure block");
+    used.add(i);
+    s.blocks[i] = stateAt(states, integer(block.state));
+    if (block.nbt !== undefined) blockEntity(s, i, compound(block.nbt));
+  }
+  return s;
+}
+
+function readLitematic(root: NbtCompound): Schematic {
+  const min = [Infinity, Infinity, Infinity];
+  const max = [-Infinity, -Infinity, -Infinity];
+  let total = 0;
+  const regions = Object.values(compound(root.Regions)).map(v => {
+    const region = compound(v);
+    const pos = triple(region.Position);
+    const size = triple(region.Size);
+    // Negative sizes denote selections made from the far corner. Storage always starts at min.
+    const start = pos.map((c, axis) => c + Math.min(0, size[axis] + 1));
+    const [w, h, l] = size.map(Math.abs);
+    const count = checkSize(w, h, l);
+    total += count;
+    checkSize(total, 1, 1);
+    for (let axis = 0; axis < 3; axis++) {
+      min[axis] = Math.min(min[axis], start[axis]);
+      max[axis] = Math.max(max[axis], start[axis] + Math.abs(size[axis]));
+    }
+    return { region, start, count, w, h, l };
+  });
+  const [width, height, length] = max.map((n, axis) => n - min[axis]);
+  const s: Schematic = { width, height, length, blocks: new Array(checkSize(width, height, length)).fill(VOID) };
+  const used = new Uint8Array(s.blocks.length);
+  for (const { region, start, count, w, h, l } of regions) {
+    const [x0, y0, z0] = start.map((v, axis) => v - min[axis]);
+    const states = list(region.BlockStatePalette).map(paletteState);
+    const words = region.BlockStates;
+    const bits = Math.max(2, Math.ceil(Math.log2(states.length)));
+    const mask = (1n << BigInt(bits)) - 1n;
+    if (!(words instanceof BigInt64Array) || words.length !== Math.ceil(count * bits / 64)) throw new Error("invalid Litematic bit array");
+    for (let i = 0; i < count; i++) {
+      const word = Math.floor(i * bits / 64);
+      const shift = i * bits % 64;
+      let value = BigInt.asUintN(64, words[word]) >> BigInt(shift);
+      if (shift + bits > 64) value |= words[word + 1] << BigInt(64 - shift);
+      const j = indexOf(s, x0 + i % w, y0 + Math.floor(i / (w * l)), z0 + Math.floor(i / w) % l);
+      if (used[j]) throw new Error("overlapping Litematic regions");
+      used[j] = 1;
+      s.blocks[j] = stateAt(states, Number(value & mask));
+    }
+    for (const row of list(region.TileEntities ?? [])) {
+      const [x, y, z] = triple(row);
+      if (x < 0 || y < 0 || z < 0 || x >= w || y >= h || z >= l) throw new Error("block entity outside its region");
+      blockEntity(s, indexOf(s, x0 + x, y0 + y, z0 + z), compound(row));
+    }
+  }
+  return s;
+}
 
 export function parseSchematic(file: Buffer): Schematic {
-  let nbt: Buffer;
-  try {
-    nbt = file[0] === 0x1f && file[1] === 0x8b ? gunzipSync(file, { maxOutputLength: MAX_NBT_BYTES }) : file;
-  } catch (err) {
-    throw new Error(`the schematic could not be unpacked: ${(err as Error).message}`);
-  }
-  let root = new Reader(nbt).root();
-  // Version 3 wraps everything in "Schematic"; versions 1 and 2 are the root itself.
-  if (root.Schematic && typeof root.Schematic === "object" && !Array.isArray(root.Schematic)) root = root.Schematic as NbtCompound;
-  const width = num(root.Width, "Width") & 0xffff;
-  const height = num(root.Height, "Height") & 0xffff;
-  const length = num(root.Length, "Length") & 0xffff;
-  if (width < 1 || height < 1 || length < 1) throw new Error("the schematic is empty");
-  if (width > MAX_SIZE || height > MAX_SIZE || length > MAX_SIZE) {
-    throw new Error(`the schematic is ${width}x${height}x${length} (width x height x length); plans go up to ${MAX_SIZE} on each side`);
-  }
-  const container = root.Blocks && typeof root.Blocks === "object" && !Array.isArray(root.Blocks) ? (root.Blocks as NbtCompound) : root;
-  const palette = container.Palette;
+  let root = readNbt(file);
+  if (root.Regions) return readLitematic(root);
+  if (root.size && root.blocks) return readStructure(root);
+  if (root.Schematic) root = compound(root.Schematic);
+  const width = integer(root.Width) & 0xffff;
+  const height = integer(root.Height) & 0xffff;
+  const length = integer(root.Length) & 0xffff;
+  const count = checkSize(width, height, length);
+  const container = root.Blocks ? compound(root.Blocks) : root;
   const data = container.Data ?? container.BlockData;
-  if (!palette || typeof palette !== "object" || Array.isArray(palette) || palette instanceof Uint8Array) throw new Error("not a schematic: no block palette");
   if (!(data instanceof Uint8Array)) throw new Error("not a schematic: no block data");
   const byIndex = new Map<number, string>();
-  for (const [state, index] of Object.entries(palette as NbtCompound)) {
-    if (typeof index === "number") byIndex.set(index, state);
+  for (const [state, index] of Object.entries(compound(container.Palette))) {
+    const i = integer(index);
+    if (i < 0 || byIndex.has(i)) throw new Error("invalid palette index");
+    byIndex.set(i, canonical(state));
   }
-  const blocks = varints(data, width * height * length).map((i) => {
-    const s = byIndex.get(i);
-    if (s === undefined) throw new Error(`the schematic uses palette index ${i}, which its palette does not have`);
-    return s;
+  const blocks = varints(data, count).map(i => {
+    const state = byIndex.get(i);
+    if (!state) throw new Error(`the schematic uses palette index ${i}, which its palette does not have`);
+    return state;
   });
-  return { width, height, length, blocks };
+  const s: Schematic = { width, height, length, blocks };
+  for (const row of list(container.BlockEntities ?? container.TileEntities ?? [])) {
+    const { Pos, Id, ...other } = compound(row);
+    const tag = root.Blocks ? compound(other.Data ?? {}) : other;
+    blockEntity(s, indexOf(s, ...triple(Pos)), Id === undefined ? tag : { ...tag, id: Id });
+  }
+  return s;
 }
 
-export function writeSchematic(s: Schematic): Buffer {
+function packedStates(data: number[], paletteSize: number): BigInt64Array {
+  const bits = Math.max(2, Math.ceil(Math.log2(paletteSize)));
+  const words = new BigInt64Array(Math.ceil(data.length * bits / 64));
+  data.forEach((idx, i) => {
+    const word = Math.floor(i * bits / 64);
+    const shift = i * bits % 64;
+    words[word] |= BigInt(idx) << BigInt(shift);
+    if (shift + bits > 64) words[word + 1] |= BigInt(idx) >> BigInt(64 - shift);
+  });
+  return words;
+}
+
+export function writeSchematic(s: Schematic, file = "out.schem"): Buffer {
+  const { width, height, length, blocks } = s;
+  if (blocks.length !== checkSize(width, height, length)) throw new Error("invalid block count");
+  const lite = file.endsWith(".litematic");
   const palette = new Map<string, number>();
-  const data = s.blocks.map((b) => {
+  if (lite) palette.set("minecraft:air", 0);
+  const data = blocks.map(b => {
     let i = palette.get(b);
-    if (i === undefined) palette.set(b, (i = palette.size));
+    if (i === undefined) {
+      canonical(b);
+      palette.set(b, (i = palette.size));
+    }
     return i;
   });
-  const w = new Writer();
-  w.open("Schematic");
-  w.int("Version", 2);
-  w.int("DataVersion", DATA_VERSION);
-  w.short("Width", s.width);
-  w.short("Height", s.height);
-  w.short("Length", s.length);
-  w.intArray("Offset", [0, 0, 0]);
-  w.int("PaletteMax", palette.size);
-  w.open("Palette");
-  for (const [state, i] of palette) w.int(state, i);
-  w.close();
-  w.bytes("BlockData", toVarints(data));
-  w.emptyCompoundList("BlockEntities");
-  w.close();
-  return gzipSync(w.done());
+  const entities = [...(s.entities ?? [])];
+  if (lite || file.endsWith(".nbt")) {
+    const states: Nbt[] = Array.from(palette.keys(), state => {
+      const { id, props } = parseState(state);
+      const entry: NbtCompound = { Name: id };
+      if (Object.keys(props).length) entry.Properties = props;
+      return entry;
+    });
+    if (lite) {
+      const size = { x: width, y: height, z: length };
+      const region = {
+        Position: { x: 0, y: 0, z: 0 }, Size: size, BlockStatePalette: states,
+        BlockStates: packedStates(data, palette.size),
+        TileEntities: entities.map(([i, tag]) => {
+          const [x, y, z] = position(s, i);
+          return { ...tag, x, y, z };
+        }),
+        Entities: [], PendingBlockTicks: [], PendingFluidTicks: [],
+      };
+      return writeNbt({
+        Version: 6, SubVersion: 1, MinecraftDataVersion: DATA_VERSION, Regions: { Build: region },
+        Metadata: {
+          Name: "Build", Author: "", Description: "", RegionCount: 1, EnclosingSize: size,
+          TotalVolume: blocks.length, TotalBlocks: blocks.reduce((n, id) => n + Number(!AIR.has(id)), 0),
+          TimeCreated: 0n, TimeModified: 0n,
+        },
+      });
+    }
+    const rows: Nbt[] = [];
+    data.forEach((state, i) => {
+      if (blocks[i] === VOID) return;
+      const row: NbtCompound = { pos: position(s, i), state };
+      const nbt = s.entities?.get(i);
+      if (nbt) row.nbt = nbt;
+      rows.push(row);
+    });
+    return writeNbt({ DataVersion: DATA_VERSION, size: [width, height, length], palette: states, blocks: rows, entities: [] });
+  }
+  const short = (n: number) => {
+    if (n > 65535) throw new Error("Sponge dimensions must fit an unsigned short");
+    return new Scalar(2, n > 32767 ? n - 65536 : n);
+  };
+  return writeNbt({
+    Version: 2, DataVersion: DATA_VERSION, Width: short(width), Height: short(height), Length: short(length),
+    Offset: new Int32Array(3), PaletteMax: palette.size, Palette: Object.fromEntries(palette), BlockData: toVarints(data),
+    BlockEntities: entities.map(([i, { id, ...tag }]) => {
+      if (typeof id !== "string") throw new Error("Sponge block entities require an id");
+      if (Object.hasOwn(tag, "Pos") || Object.hasOwn(tag, "Id")) throw new Error("Sponge v2 reserves the Pos and Id fields");
+      return { ...tag, Id: id, Pos: Int32Array.from(position(s, i)) };
+    }),
+  }, "Schematic");
 }
 
 // ---- schematic <-> plan --------------------------------------------------------------------
@@ -388,7 +393,10 @@ function freeProps(id: string, props: Record<string, string>): Record<string, st
 /** Palette characters: letters and digits first, then a run of CJK ideographs (one character each). */
 function paletteChar(i: number): string {
   const easy = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789#@$%&*+=?!";
-  return i < easy.length ? easy[i]! : String.fromCodePoint(0x4e00 + i - easy.length);
+  if (i < easy.length) return easy[i]!;
+  const code = 0x4e00 + i - easy.length;
+  // Skip UTF-16 surrogate code units. A row must split into exactly one character per block.
+  return String.fromCodePoint(code >= 0xd800 ? code + 0x800 : code);
 }
 
 export interface ImportOptions {
@@ -397,10 +405,12 @@ export interface ImportOptions {
   rotate?: 0 | 90 | 180 | 270;
   /** What air in the schematic means: "any" leaves the cell alone (default), "empty" requires it to be empty. */
   air?: "any" | "empty";
+  exact?: boolean;
 }
 
 export function schematicToPlan(s: Schematic, opts: ImportOptions): PlanInput {
   const chars = new Map<string, string>();
+  const cache = new Map<string, string>();
   const palette: Record<string, string> = {};
   const layers: string[][] = [];
   for (let y = 0; y < s.height; y++) {
@@ -409,17 +419,23 @@ export function schematicToPlan(s: Schematic, opts: ImportOptions): PlanInput {
       let row = "";
       for (let x = 0; x < s.width; x++) {
         const state = s.blocks[(y * s.length + z) * s.width + x]!;
+        const cached = cache.get(state);
+        if (cached !== undefined) {
+          row += cached;
+          continue;
+        }
         const wanted = parseState(state);
         if (wanted.id === VOID) row += ANY;
         else if (AIR.has(wanted.id)) row += opts.air === "empty" ? EMPTY : ANY;
         else {
-          const text = formatState({ id: wanted.id, props: freeProps(wanted.id, wanted.props) });
+          const text = formatState({ id: wanted.id, props: opts.exact ? wanted.props : freeProps(wanted.id, wanted.props) });
           let ch = chars.get(text);
           if (ch === undefined) {
             ch = paletteChar(chars.size);
             chars.set(text, ch);
             palette[ch] = text;
           }
+          cache.set(state, ch);
           row += ch;
         }
       }
@@ -435,9 +451,10 @@ export function schematicToPlan(s: Schematic, opts: ImportOptions): PlanInput {
 export function planToSchematic(plan: PlanInput): Schematic {
   compilePlan(plan); // the same checks as build_plan
   const height = plan.layers.length;
-  const length = Math.max(1, ...plan.layers.map((l) => l.length));
-  const width = Math.max(1, ...plan.layers.flatMap((l) => l.map((r) => [...r].length)));
-  const blocks: string[] = new Array(width * height * length).fill(VOID);
+  const length = plan.layers.reduce((n, layer) => Math.max(n, layer.length), 1);
+  let width = 1;
+  for (const layer of plan.layers) for (const row of layer) width = Math.max(width, [...row].length);
+  const blocks: string[] = new Array(checkSize(width, height, length)).fill(VOID);
   plan.layers.forEach((layer, y) =>
     layer.forEach((row, z) =>
       [...row].forEach((ch, x) => {
