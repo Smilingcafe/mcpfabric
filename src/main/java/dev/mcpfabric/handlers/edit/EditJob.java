@@ -31,6 +31,7 @@ final class EditJob implements EditJournal.Access<BlockPos, Cell> {
 	final int size, limit;
 	boolean throttled;
 	private int nbtChars;
+	private BlockPos min, max;
 	private Plan plan;
 
 	private interface Plan {
@@ -108,6 +109,12 @@ final class EditJob implements EditJournal.Access<BlockPos, Cell> {
 		nbtChars += length(before) + length(target);
 		if (nbtChars > 4_194_304) throw RpcException.badRequest("Snapshot SNBT budget exceeded.");
 		if (log.entries.size() >= limit && !log.contains(p)) throw RpcException.badRequest("Too many affected cells.");
+		if (min == null) {
+			min = max = p;
+		} else {
+			min = new BlockPos(Math.min(min.getX(), p.getX()), Math.min(min.getY(), p.getY()), Math.min(min.getZ(), p.getZ()));
+			max = new BlockPos(Math.max(max.getX(), p.getX()), Math.max(max.getY(), p.getY()), Math.max(max.getZ(), p.getZ()));
+		}
 		log.put(p, before, target);
 	}
 
@@ -219,11 +226,16 @@ final class EditJob implements EditJournal.Access<BlockPos, Cell> {
 		}
 	}
 
-	static JsonObject describe(BlockPos pos, Cell cell) {
+	private static JsonObject coordinates(BlockPos pos) {
 		JsonObject result = new JsonObject();
 		result.addProperty("x", pos.getX());
 		result.addProperty("y", pos.getY());
 		result.addProperty("z", pos.getZ());
+		return result;
+	}
+
+	static JsonObject describe(BlockPos pos, Cell cell) {
+		JsonObject result = coordinates(pos);
 		result.addProperty("state", NativeWorld.format(cell.state()));
 		if (cell.nbt() != null) result.addProperty("nbt", cell.nbt());
 		return result;
@@ -247,10 +259,24 @@ final class EditJob implements EditJournal.Access<BlockPos, Cell> {
 		result.addProperty("changed", log.changed);
 		result.addProperty("conflicts", log.conflicts);
 		result.addProperty("rollbackSkipped", log.rollbackSkipped);
+		result.addProperty("rolledBack", log.rolledBack);
+		if (log.conflictPhase != null) result.addProperty("conflictPhase", log.conflictPhase);
+		if (min != null && plan == null) {
+			JsonObject bounds = new JsonObject();
+			bounds.add("from", coordinates(min));
+			bounds.add("to", coordinates(max));
+			result.add("bounds", bounds);
+		}
 		result.addProperty("mismatches", log.mismatches);
 		if (log.error != null) result.addProperty("error", log.error);
 		JsonArray samples = new JsonArray();
-		log.samples.forEach((p, v) -> samples.add(describe(p, v)));
+		log.samples.forEach((p, v) -> {
+			JsonObject sample = describe(p, v);
+			Cell expected = log.expectedSamples.get(p);
+			sample.addProperty("expectedState", NativeWorld.format(expected.state()));
+			sample.addProperty("nbtMismatch", !java.util.Objects.equals(v.nbt(), expected.nbt()));
+			samples.add(sample);
+		});
 		result.add("samples", samples);
 		JsonArray blocks = new JsonArray();
 		int chars = 0;

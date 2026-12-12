@@ -41,6 +41,11 @@ public final class NativeEditTests {
 		var block = blocks.get(0).getAsJsonObject();
 		h.assertTrue(block.get("state").getAsString().equals(DIAL) && block.has("light") && block.has("skyVisible")
 				&& !block.has("nbt"), "Scan state and lighting");
+		world.write(p.above(), world.parse(p.above(), DIAL, "{Value:99}"), "raw");
+		var tops = LanScan.scan(level, p, 1, 1, true);
+		h.assertTrue(tops.get("nonAir").getAsInt() == 2 && tops.getAsJsonArray("blocks").size() == 1
+				&& tops.getAsJsonArray("blocks").get(0).getAsJsonObject().get("y").getAsInt() == p.getY() + 1
+				&& tops.getAsJsonObject("materials").get(DIAL.split("\\[")[0]).getAsInt() == 2, "Column tops and full counts");
 		h.succeed();
 	}
 

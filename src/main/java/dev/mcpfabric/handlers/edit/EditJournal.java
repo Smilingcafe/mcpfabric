@@ -31,10 +31,14 @@ final class EditJournal<K, V> {
 	final List<Entry<K, V>> entries = new ArrayList<>();
 	private final List<Entry<K, V>> applied = new ArrayList<>();
 	final Map<K, V> samples = new java.util.LinkedHashMap<>();
+	final Map<K, V> expectedSamples = new HashMap<>();
+	String conflictPhase;
+	int rolledBack;
 	String phase = "planning", error, origin;
 	boolean paused;
 	int processed, conflicts, rollbackSkipped, mismatches, changed;
 	private String action;
+	private Entry<K, V> conflictEntry;
 
 	EditJournal(Access<K, V> access) {
 		this.access = access;
@@ -57,7 +61,7 @@ final class EditJournal<K, V> {
 
 	boolean busy() {
 		return switch (phase) {
-			case "planning", "checking", "applying", "rolling_back", "verifying" -> true;
+			case "planning", "checking", "applying", "rechecking", "rolling_back", "verifying" -> true;
 			default -> false;
 		};
 	}
@@ -78,6 +82,10 @@ final class EditJournal<K, V> {
 		action = next;
 		processed = conflicts = rollbackSkipped = mismatches = 0;
 		samples.clear();
+		expectedSamples.clear();
+		rolledBack = 0;
+		conflictPhase = null;
+		conflictEntry = null;
 		error = null;
 		if (next.equals("verify")) {
 			phase = "verifying";
@@ -106,17 +114,29 @@ final class EditJournal<K, V> {
 		return "cancelled".equals(error) ? "cancelled" : "failed";
 	}
 
+	private void sample(K key, V actual, V expected) {
+		if (samples.size() >= 16 || samples.containsKey(key)) return;
+		samples.put(key, actual);
+		expectedSamples.put(key, expected);
+	}
+
 	void step() {
 		if (paused) return;
 		if (phase.equals("rolling_back")) {
 			Entry<K, V> entry = applied.removeLast();
 			try {
 				// Never overwrite a subsequent edit, even if it prevents full recovery.
-				if (access.read(entry.key).equals(entry.expected)) {
+				V observed = access.read(entry.key);
+				// Once ownership is lost, a later change back to our value cannot restore it.
+				if (entry != conflictEntry && observed.equals(entry.expected)) {
 					access.write(entry.key, entry.previous, true);
 					entry.expected = entry.previous;
 					if (!access.read(entry.key).equals(entry.expected)) rollbackSkipped++;
-				} else rollbackSkipped++;
+					else rolledBack++;
+				} else {
+					sample(entry.key, observed, entry.expected);
+					rollbackSkipped++;
+				}
 			} catch (Exception failure) {
 				rollbackSkipped++;
 			}
@@ -129,7 +149,9 @@ final class EditJournal<K, V> {
 				phase = switch (phase) {
 					case "checking" -> "applying";
 					case "verifying" -> origin;
-					case "applying" -> action.equals("undo") ? "undone" : "done";
+					// An earlier cell may have changed while a later batch was writing.
+					case "applying" -> "rechecking";
+					case "rechecking" -> action.equals("undo") ? "undone" : "done";
 					default -> throw new IllegalStateException();
 				};
 				processed = 0;
@@ -140,12 +162,15 @@ final class EditJournal<K, V> {
 			if (phase.equals("verifying")) {
 				if (!actual.equals(entry.target)) {
 					mismatches++;
-					if (samples.size() < 16) samples.put(entry.key, actual);
+					sample(entry.key, actual, entry.target);
 				}
 				return;
 			}
 			if (!actual.equals(entry.expected)) {
 				conflicts++;
+				conflictPhase = phase;
+				conflictEntry = entry;
+				sample(entry.key, actual, entry.expected);
 				abort("conflict");
 				return;
 			}

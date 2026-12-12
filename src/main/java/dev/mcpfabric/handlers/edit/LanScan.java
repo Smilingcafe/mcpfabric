@@ -43,18 +43,25 @@ public final class LanScan {
 				}
 				var level = Levels.resolve(server, c.optString("dimension", null));
 				var center = EditJob.position(new RpcContext("center", c.getObject("center")));
-				return scan(level, center, radius, height);
+				return scan(level, center, radius, height, c.optBool("surfaceOnly", false));
 			});
 		});
 	}
 
 	public static JsonObject scan(ServerLevel level, BlockPos center, int radius, int height) throws RpcException {
+		return scan(level, center, radius, height, false);
+	}
+
+	public static JsonObject scan(ServerLevel level, BlockPos center, int radius, int height, boolean surfaceOnly) throws RpcException {
 		if (!level.getServer().isSameThread()) throw RpcException.unavailable("Run scans on the server thread.");
 		if (!level.isInWorldBounds(center)) throw RpcException.badRequest("Outside level.");
 		BlockPos min = center.offset(-radius, -height, -radius);
 		BlockPos max = center.offset(radius, height, radius);
 		JsonArray blocks = new JsonArray();
-		int loaded = 0, unloaded = 0;
+		int loaded = 0, unloaded = 0, nonAir = 0;
+		int width = radius * 2 + 1;
+		JsonObject[] tops = surfaceOnly ? new JsonObject[width * width] : null;
+		JsonObject materials = new JsonObject();
 		for (var p : BlockPos.betweenClosed(min, max)) {
 			EditJob.allow(level, p);
 			if (!level.isInWorldBounds(p) || !level.getWorldBorder().isWithinBounds(p)) {
@@ -67,11 +74,20 @@ public final class LanScan {
 			loaded++;
 			var state = level.getBlockState(p);
 			if (state.isAir()) continue;
+			nonAir++;
+			String id = Levels.blockId(state);
+			materials.addProperty(id, materials.has(id) ? materials.get(id).getAsInt() + 1 : 1);
+			int column = p.getX() - min.getX() + width * (p.getZ() - min.getZ());
+			if (surfaceOnly && tops[column] != null && tops[column].get("y").getAsInt() >= p.getY()) continue;
 			var block = xyz(p.getX(), p.getY(), p.getZ());
 			block.addProperty("state", Levels.blockState(state));
 			block.addProperty("light", level.getMaxLocalRawBrightness(p));
 			block.addProperty("skyVisible", level.canSeeSky(p));
-			blocks.add(block);
+			if (surfaceOnly) tops[column] = block;
+			else blocks.add(block);
+		}
+		if (surfaceOnly) {
+			for (var top : tops) if (top != null) blocks.add(top);
 		}
 		AABB box = AABB.encapsulatingFullBlocks(min, max);
 		JsonArray entities = new JsonArray();
@@ -93,6 +109,10 @@ public final class LanScan {
 		result.addProperty("height", height);
 		result.addProperty("loaded", loaded);
 		result.addProperty("unloaded", unloaded);
+		result.addProperty("gameTick", level.getGameTime());
+		result.addProperty("surfaceOnly", surfaceOnly);
+		result.addProperty("nonAir", nonAir);
+		result.add("materials", materials);
 		result.add("blocks", blocks);
 		result.add("entities", entities);
 		result.addProperty("players", players);

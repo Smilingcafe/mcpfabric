@@ -164,6 +164,7 @@ export const TOOLS: ToolDef[] = [
       "On the Minecraft 1.21.1 LAN host, read nearby non-air blocks, light, sky visibility, entity types and positions, and a player count. Requires an already published integrated world, authenticated full token, enableLanPerception and enableVision. Respects editRegions and reports unloaded positions.",
     inputSchema: {
       center: editPos,
+      surfaceOnly: z.boolean().optional().describe("Only the highest non-air block per X/Z inside the scan. materials counts all sampled non-air blocks."),
       ...dimensionOpt,
       radius: z.int().min(1).max(8).default(4).describe("Horizontal extent in blocks on each side of the center."),
       height: z.int().min(1).max(4).default(2).describe("Vertical extent in blocks above and below the center."),

@@ -90,6 +90,44 @@ class EditJournalTest {
 		assertEquals(1, a.conflicts);
 	}
 
+	@Test void earlierCellChangedWhilePausedIsNotReportedAsSuccess() {
+		Fake f = new Fake();
+		var j = f.plan(980);
+		j.begin("commit");
+		while (j.changed < 32) j.step();
+		j.paused = true;
+		f.cells.put(0, "player");
+		j.step();
+		j.paused = false;
+		drain(j);
+		assertEquals("failed", j.phase);
+		assertEquals("rechecking", j.conflictPhase);
+		assertEquals(1, j.conflicts);
+		assertEquals("block0", j.expectedSamples.get(0));
+		assertEquals("player", j.samples.get(0));
+		assertEquals("player", f.read(0));
+		assertEquals(1, j.rollbackSkipped);
+		assertEquals(979, j.rolledBack);
+		assertEquals("air", f.read(979));
+	}
+
+	@Test void rollbackSkipsObservedConflictEvenIfPlayerRebuildsTheSameState() {
+		Fake f = new Fake();
+		var j = f.plan(3);
+		j.begin("commit");
+		while (j.changed < 3) j.step();
+		f.cells.put(0, "player");
+		j.step();
+		j.step();
+		assertEquals("rolling_back", j.phase);
+		f.cells.put(0, "block0");
+		drain(j);
+		assertEquals("block0", f.read(0));
+		assertEquals("player", j.samples.get(0));
+		assertEquals(1, j.rollbackSkipped);
+		assertEquals(2, j.rolledBack);
+	}
+
 	@Test void silentWriteFailureIsDetected() {
 		Fake f = new Fake();
 		var j = f.plan(2);

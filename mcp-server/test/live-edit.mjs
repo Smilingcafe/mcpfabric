@@ -94,6 +94,16 @@ try {
   await apply(first,"undo","undone");
   await air(p);
   await apply(first,"redo");
+  const dest = {...p,z:2};
+  const chest = {...q,z:2};
+  await air(dest);
+  await air(chest);
+  await apply(await plan({region:{operation:"copy",from:p,to:q,destination:dest}}));
+  assert.equal((await a("edit_inspect",dest)).state,(await a("edit_inspect",p)).state);
+  assert.match((await a("edit_inspect",chest)).nbt,/diamond/);
+  await apply(await plan({region:{operation:"delete",from:dest,to:chest}}));
+  await air(dest);
+  await air(chest);
   const move = await plan({region:{operation:"move",from:p,to:q,destination:q,rotation:90,mirror:"left_right"}});
   await apply(move);
   await air(p);
@@ -103,7 +113,7 @@ try {
   await apply(await plan({snapshotId:snap}));
   await air(p);
   await air(q);
-  console.log("PASS auth, region and volume, approval, registry, NBT, two MCP editors, verify, undo/redo, move, snapshot");
+  console.log("PASS auth, region and volume, approval, registry, NBT, two MCP editors, verify, undo/redo, copy, delete, move, snapshot");
   const region = {operation:"fill",from:{x:-16,y:120,z:-16},to:{x:15,y:151,z:15},state:"minecraft:glass"};
   const batch = await plan({region});
   const before = await a("edit_status",{id:batch,limit:1});
