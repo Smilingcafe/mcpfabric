@@ -1,0 +1,147 @@
+{
+  "from": {
+    "x": -9,
+    "y": -61,
+    "z": -8
+  },
+  "to": {
+    "x": 9,
+    "y": -47,
+    "z": 7
+  },
+  "target": {
+    "x": 0.5,
+    "y": -53.5,
+    "z": 0
+  },
+  "frames": [
+    {
+      "label": "Orbit 0°",
+      "view": {
+        "type": "orbit",
+        "target": {
+          "x": 0.5,
+          "y": -53.5,
+          "z": 0
+        },
+        "radius": 29.564145040361176,
+        "height": 12.245869835682873,
+        "azimuth": 0
+      },
+      "format": "png",
+      "width": 854,
+      "height": 480,
+      "pose": {
+        "x": 0.5,
+        "y": -41.251345774081805,
+        "z": -29.564145040361176,
+        "yaw": 0,
+        "pitch": 22.5
+      },
+      "gameTick": 10112,
+      "dimension": "minecraft:overworld"
+    },
+    {
+      "label": "Orbit 90°",
+      "view": {
+        "type": "orbit",
+        "target": {
+          "x": 0.5,
+          "y": -53.5,
+          "z": 0
+        },
+        "radius": 29.564145040361176,
+        "height": 12.245869835682873,
+        "azimuth": 90
+      },
+      "format": "png",
+      "width": 854,
+      "height": 480,
+      "pose": {
+        "x": 30.064145040361176,
+        "y": -41.25151385475629,
+        "z": -1.8102817796603204e-15,
+        "yaw": 90,
+        "pitch": 22.5
+      },
+      "gameTick": 10130,
+      "dimension": "minecraft:overworld"
+    },
+    {
+      "label": "Orbit 180°",
+      "view": {
+        "type": "orbit",
+        "target": {
+          "x": 0.5,
+          "y": -53.5,
+          "z": 0
+        },
+        "radius": 29.564145040361176,
+        "height": 12.245869835682873,
+        "azimuth": 180
+      },
+      "format": "png",
+      "width": 854,
+      "height": 480,
+      "pose": {
+        "x": 0.5000000000000037,
+        "y": -41.24440045856618,
+        "z": 29.564145040361176,
+        "yaw": 180,
+        "pitch": 22.5
+      },
+      "gameTick": 10144,
+      "dimension": "minecraft:overworld"
+    },
+    {
+      "label": "Orbit 270°",
+      "view": {
+        "type": "orbit",
+        "target": {
+          "x": 0.5,
+          "y": -53.5,
+          "z": 0
+        },
+        "radius": 29.564145040361176,
+        "height": 12.245869835682873,
+        "azimuth": 270
+      },
+      "format": "png",
+      "width": 854,
+      "height": 480,
+      "pose": {
+        "x": -29.064145040361176,
+        "y": -41.24487465728753,
+        "z": 5.430845338980962e-15,
+        "yaw": 270,
+        "pitch": 22.5
+      },
+      "gameTick": 10158,
+      "dimension": "minecraft:overworld"
+    },
+    {
+      "label": "Overhead",
+      "view": {
+        "type": "overhead",
+        "target": {
+          "x": 0.5,
+          "y": -53.5,
+          "z": 0
+        },
+        "height": 32
+      },
+      "format": "png",
+      "width": 854,
+      "height": 480,
+      "pose": {
+        "x": 0.5,
+        "y": -21.49086315277964,
+        "z": 0,
+        "yaw": 0,
+        "pitch": 90
+      },
+      "gameTick": 10172,
+      "dimension": "minecraft:overworld"
+    }
+  ]
+}

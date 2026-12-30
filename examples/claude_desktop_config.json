@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "mcpfabric": {
+      "command": "npx",
+      "args": ["-y", "mcpfabric-mcp-server"]
+    }
+  }
+}

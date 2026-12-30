@@ -1,0 +1,30 @@
+{
+  "phase": "failed",
+  "conflicts": 1,
+  "conflictPhase": "rechecking",
+  "changed": 980,
+  "rolledBack": 979,
+  "rollbackSkipped": 1,
+  "samples": [
+    {
+      "x": 0,
+      "y": -59,
+      "z": -9,
+      "state": "minecraft:air",
+      "expectedState": "minecraft:glass",
+      "nbtMismatch": false
+    }
+  ],
+  "bounds": {
+    "from": {
+      "x": 0,
+      "y": -59,
+      "z": -9
+    },
+    "to": {
+      "x": 48,
+      "y": -40,
+      "z": -9
+    }
+  }
+}
